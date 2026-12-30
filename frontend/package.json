@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.102.8",
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "jwt-decode": "^4.0.0",
     "lucide-react": "^1.97.0",
     "react": "^19.2.8",
