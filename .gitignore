@@ -1,4 +1,4 @@
-﻿# ── Secrets — NEVER commit ───────────────────────────────────────────────────
+﻿# ── Secrets & credentials — NEVER commit ─────────────────────────────────────
 .env
 *.env
 .env.*
@@ -7,10 +7,40 @@
 !frontend/.env.example
 Lexbase Logins.txt
 Run Lexbase.txt
+*logins*.txt
+*passwords*.txt
+*credentials*.json
+*secrets*.json
+*cookies*.json
+*cookies*.txt
+*session*.json
 seed-users.json
 backend/seed-users.json
 *.pem
 *.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+id_rsa*
+id_ed25519*
+id_ecdsa*
+
+# ── Database dumps, backups, and local DB files ──────────────────────────────
+*.sql
+*.sql.gz
+*.dump
+*.bak
+*.backup
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+!backend/alembic/**/*.sql
 
 # ── Terraform state / local cache ────────────────────────────────────────────
 .terraform/
@@ -38,12 +68,17 @@ dist-ssr/
 build/
 .vite/
 
-# ── Uploads (user files — never in source control) ───────────────────────────
+# ── Uploads & local storage (user files — never in source control) ───────────
 backend/uploads/
 uploads/
+storage/
+local_storage/
 
-# ── Logs ─────────────────────────────────────────────────────────────────────
+# ── Logs, temp & runtime artifacts ───────────────────────────────────────────
 *.log
+*.tmp
+*.temp
+*.pid
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -54,14 +89,17 @@ pnpm-debug.log*
 Thumbs.db
 Desktop.ini
 
-# ── IDE ──────────────────────────────────────────────────────────────────────
+# ── IDE & machine-specific settings ──────────────────────────────────────────
 .vscode/
 .idea/
+*.local
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
 
-# ── Docker ───────────────────────────────────────────────────────────────────
+# ── Docker local data / volumes ──────────────────────────────────────────────
 docker/postgres_data/
+**/postgres_data/
+**/pgdata/

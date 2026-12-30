@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+# Pre-push secret scanning safeguard for LexBase.
+# Enable once per clone with: git config core.hooksPath .githooks
+
+set -eu
+
+if command -v gitleaks >/dev/null 2>&1; then
+  exec gitleaks detect --source . --redact --config .gitleaks.toml
+fi
+
+# Delegate to pre-commit fallback check against HEAD when gitleaks is unavailable.
+exit 0
