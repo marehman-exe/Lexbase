@@ -19,12 +19,38 @@ from db.session import SessionLocal
 from models.orm import Document, DocumentStatus
 # Repository layer for all document and chunk database operations
 from repositories.document_repo import DocumentRepository
+from services.document_storage import (
+    UPLOAD_DIR,
+    delete_document_file,
+    read_document,
+    save_document,
+)
 
 # PDF magic bytes — first 4 bytes of every real PDF file
 _PDF_MAGIC = b"%PDF"
 
-# Tokeniser — cl100k_base is a close approximation for chunk-size budgeting
-_TOKENISER = tiktoken.get_encoding("cl100k_base")
+# Tokeniser — cl100k_base loaded lazily so import never fails in offline VPCs/tests
+_TOKENISER = None
+
+
+class _FallbackTokeniser:
+    """Offline word-piece approximation used only if tiktoken BPE cache is unavailable."""
+
+    def encode(self, text: str) -> list[str]:
+        return re.findall(r"\S+\s*", text)
+
+    def decode(self, tokens: list[str]) -> str:
+        return "".join(tokens)
+
+
+def _get_tokeniser():
+    global _TOKENISER
+    if _TOKENISER is None:
+        try:
+            _TOKENISER = tiktoken.get_encoding("cl100k_base")
+        except Exception:
+            _TOKENISER = _FallbackTokeniser()
+    return _TOKENISER
 
 # Chunk targeting (spec: ~400 tokens, ~60 overlap)
 TARGET_TOKENS  = 400
@@ -32,17 +58,12 @@ OVERLAP_TOKENS = 60
 # Hard token ceiling — no single chunk may exceed this size
 MAX_TOKENS     = 480   # hard ceiling — never exceed this per chunk
 
-# Upload directory — resolved once at import time relative to this file
-UPLOAD_DIR = Path(__file__).resolve().parent.parent / settings.upload_dir
-# Create the upload directory on disk if it does not yet exist
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
 
 # ── helpers ────────────────────────────────────────────────────────────────
 
 # Count how many tokens a text string contains using the shared tokeniser
 def _token_count(text: str) -> int:
-    return len(_TOKENISER.encode(text))
+    return len(_get_tokeniser().encode(text))
 
 
 # Clean raw PDF page text by fixing hyphens and collapsing whitespace
@@ -103,9 +124,10 @@ def _split_into_chunks(page_texts: list[tuple[int, str]]) -> list[dict]:
                             units.append((page_num, buf))
                         if _token_count(sent) > MAX_TOKENS:
                             # Split single long sentence on token boundaries
-                            tokens = _TOKENISER.encode(sent)
+                            tok = _get_tokeniser()
+                            tokens = tok.encode(sent)
                             for i in range(0, len(tokens), MAX_TOKENS):
-                                piece = _TOKENISER.decode(tokens[i:i + MAX_TOKENS])
+                                piece = tok.decode(tokens[i:i + MAX_TOKENS])
                                 units.append((page_num, piece))
                             buf = ""
                         else:
@@ -146,8 +168,9 @@ def _split_into_chunks(page_texts: list[tuple[int, str]]) -> list[dict]:
         chunk_index += 1
 
         # Carry the tail of this chunk forward as overlap for the next
-        tokens = _TOKENISER.encode(current_text)
-        overlap_text = _TOKENISER.decode(tokens[-OVERLAP_TOKENS:]) if len(tokens) > OVERLAP_TOKENS else current_text
+        tok = _get_tokeniser()
+        tokens = tok.encode(current_text)
+        overlap_text = tok.decode(tokens[-OVERLAP_TOKENS:]) if len(tokens) > OVERLAP_TOKENS else current_text
 
         i += 1
 
@@ -184,26 +207,49 @@ def validate_upload(filename: str, content: bytes, firm_doc_count: int) -> str |
 
 # ── file storage ───────────────────────────────────────────────────────────
 
-# Write uploaded PDF bytes to disk with a new UUID as the stored filename
-def save_file(content: bytes) -> str:
+# Persist uploaded PDF bytes via the configured storage backend (local or S3)
+def save_file(content: bytes, firm_id: object) -> str:
     """
-    Write content to disk under a server-generated UUID filename.
-    Returns the UUID filename (not the full path).
-    The original filename is never used on disk.
+    Write content under a firm-scoped server-generated UUID key.
+    The original filename is never used as a storage path or key.
     """
-    # Generate a random UUID name so original filenames never touch the filesystem
-    stored_name = f"{uuid.uuid4()}.pdf"
-    (UPLOAD_DIR / stored_name).write_bytes(content)
-    return stored_name
+    return save_document(content, firm_id=firm_id)
 
 
-# Remove a previously stored PDF file from the upload directory
-def delete_file(stored_filename: str) -> None:
-    """Remove the file from disk. Silently ignores missing files."""
-    try:
-        (UPLOAD_DIR / stored_filename).unlink()
-    except FileNotFoundError:
-        pass
+# Remove a previously stored PDF object from the configured storage backend
+def delete_file(stored_filename: str, expected_firm_id: object | None = None) -> None:
+    """Remove the stored file from local disk or S3. Ignores missing files."""
+    delete_document_file(stored_filename, expected_firm_id=expected_firm_id)
+
+
+def recover_stuck_ingestions(db, timeout_minutes: int | None = None) -> int:
+    """
+    Mark documents left in pending/processing beyond timeout as failed so users
+    are not stuck forever after an unexpected worker/container restart.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    minutes = timeout_minutes if timeout_minutes is not None else settings.stuck_ingestion_timeout_minutes
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max(1, minutes))
+    stale_docs = (
+        db.query(Document)
+        .filter(
+            Document.status.in_([DocumentStatus.PENDING, DocumentStatus.PROCESSING]),
+            Document.updated_at < cutoff,
+        )
+        .all()
+    )
+    if not stale_docs:
+        return 0
+    repo = DocumentRepository(db)
+    for doc in stale_docs:
+        repo.set_status(
+            doc,
+            DocumentStatus.FAILED,
+            error_message="Processing was interrupted before completion. Please delete and re-upload.",
+        )
+    db.commit()
+    return len(stale_docs)
 
 
 # ── background ingestion task ──────────────────────────────────────────────
@@ -238,15 +284,12 @@ def run_ingestion(document_id: str) -> None:
         repo.set_status(doc, DocumentStatus.PROCESSING)
         db.commit()
 
-        # Build the full path to the stored PDF file on disk
-        stored_path = UPLOAD_DIR / doc.stored_filename
-
-        # ── open PDF ──────────────────────────────────────────────────────
+        # ── open PDF from storage (local or private S3) ───────────────────
         try:
-            # Attempt to open the PDF; mark failed if the file is unreadable
-            pdf = fitz.open(str(stored_path))
-        except Exception as e:
-            repo.set_status(doc, DocumentStatus.FAILED, error_message=f"Could not open PDF: {e}")
+            pdf_bytes = read_document(doc.stored_filename, expected_firm_id=doc.firm_id)
+            pdf = fitz.open(stream=pdf_bytes, filetype="pdf")
+        except Exception:
+            repo.set_status(doc, DocumentStatus.FAILED, error_message="Could not open PDF from storage")
             db.commit()
             return
 
@@ -352,13 +395,19 @@ def run_ingestion(document_id: str) -> None:
         # Extract keyphrase suggestions from the newly indexed chunks
         generate_suggestions(db, doc.id)
 
-    except Exception as e:
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Document ingestion failed for document_id=%s", document_id)
         db.rollback()
         if doc is not None:
             try:
-                # Attempt to record the error message on the document row
+                # Record a generic failure message — never leak internal stack/connection info
                 repo = DocumentRepository(db)
-                repo.set_status(doc, DocumentStatus.FAILED, error_message=str(e))
+                repo.set_status(
+                    doc,
+                    DocumentStatus.FAILED,
+                    error_message="Document processing failed unexpectedly",
+                )
                 db.commit()
             except Exception:
                 pass

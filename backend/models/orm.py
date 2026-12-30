@@ -217,7 +217,7 @@ class QueryLog(Base):
     # The firm whose data was queried in this request
     firm_id          : Mapped[uuid.UUID]  = mapped_column(UUID(as_uuid=True), ForeignKey("firms.id", ondelete="CASCADE"), nullable=False)
     # The user who made this query (set to null if the user is later deleted)
-    user_id          : Mapped[uuid.UUID]  = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=False)
+    user_id          : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     # The exact text the user searched for
     query_text       : Mapped[str]        = mapped_column(Text, nullable=False)
     # How many results were returned to the user
@@ -237,7 +237,7 @@ class QueryLog(Base):
 
     # relationships
     # The user who made this query
-    user : Mapped["User"] = relationship("User", back_populates="query_logs")
+    user : Mapped["User | None"] = relationship("User", back_populates="query_logs")
 
 
 # SuggestedQuery table — stores keyphrases extracted from documents to show as search chips

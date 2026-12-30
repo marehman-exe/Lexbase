@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 
 # Import FastAPI tools for routing, dependency injection, and error responses
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 # Import Pydantic for defining request and response data shapes, with field validation
 from pydantic import BaseModel, Field
 # Import the SQLAlchemy session type for database operations
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 # Load app settings for relevance floor and minimum query word count
 from core.config import settings
+from core.limiter import limiter
 # Import the role-checking dependency to restrict access by user role
 from core.security import require_role
 # Import the database session dependency
@@ -65,7 +66,9 @@ class SearchResponse(BaseModel):
 
 # Search endpoint — embeds the query, runs hybrid search, filters by relevance, returns top 10
 @router.post("", response_model=SearchResponse)
+@limiter.limit("30/minute")
 def search(
+    request: Request,
     body: SearchRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(

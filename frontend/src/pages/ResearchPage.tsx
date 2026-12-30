@@ -7,7 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 // Auth context hook to read the current user's role
 import { useAuth } from '../context/AuthContext'
 // Pre-configured axios instance pointing at the backend API
-import api from '../lib/api'
+import api, { openDocumentPdf } from '../lib/api'
 // TypeScript shape of the AI answer response body
 import type { GenerateResponse } from '../types/auth'
 
@@ -172,10 +172,7 @@ const Scale = () => (
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 function openPdfInTab(docId: string, page: number) {
-  const token = localStorage.getItem('access_token') ?? ''
-  const base  = import.meta.env.VITE_API_BASE_URL
-  const url   = `${base}/documents/${docId}/file?token=${encodeURIComponent(token)}#page=${page}`
-  window.open(url, '_blank', 'noopener,noreferrer')
+  void openDocumentPdf(docId, page)
 }
 
 // Stable auto-incrementing id for history entries
@@ -884,7 +881,8 @@ export default function ResearchPage() {
                   <div className="mt-5 pt-4 border-t flex gap-2 text-xs"
                        style={{ borderColor: 'rgba(255,255,255,.15)', color: '#94a3b8' }}>
                     <Info />
-                    <p>This summary is generated from your uploaded documents. It is not legal advice.
+                    <p>This summary is a research aid generated from your uploaded documents. It is not legal advice.
+                       When online generation is used, retrieved passage text is sent to the configured LLM provider.
                        Always verify against primary sources before relying on this output.</p>
                   </div>
                 </section>

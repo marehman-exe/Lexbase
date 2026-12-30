@@ -10,6 +10,7 @@ import httpx
 from core.llm_provider import LLMProvider
 # Import app settings to read the OpenRouter API key and chosen model name
 from core.config import settings
+from core.security import redact_secrets
 
 # The full URL for OpenRouter's chat completions API endpoint
 _BASE_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -32,11 +33,18 @@ class OpenRouterProvider(LLMProvider):
         Retries up to _MAX_RETRIES times on transient errors with exponential backoff.
         Raises RuntimeError if all retries fail.
         """
+        api_key = settings.openrouter_api_key.strip()
+        if not api_key or api_key.startswith("your_"):
+            raise RuntimeError("OpenRouter API key is not configured on the server")
+        first_origin = next(
+            (o.strip() for o in settings.allowed_origins.split(",") if o.strip()),
+            "https://lexbase.local",
+        )
         # Build the authorization and content-type headers for the API request
         headers = {
-            "Authorization": f"Bearer {settings.openrouter_api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": "http://localhost",   # OpenRouter asks for a referrer
+            "HTTP-Referer": first_origin,
         }
         # Build the request body with the model name, messages, and generation settings
         payload = {
@@ -68,14 +76,13 @@ class OpenRouterProvider(LLMProvider):
                     if resp.status_code == 200:
                         return resp.json()["choices"][0]["message"]["content"]
 
-                    # On a retryable error, wait with exponential backoff and try again
                     if resp.status_code in _RETRY_CODES:
-                        last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
+                        last_error = f"HTTP {resp.status_code}"
                         await asyncio.sleep(2 ** attempt)
                         continue
 
                     # Raise immediately for non-retryable errors — retrying won't help
-                    raise RuntimeError(f"OpenRouter error {resp.status_code}: {resp.text[:200]}")
+                    raise RuntimeError(redact_secrets(f"OpenRouter error {resp.status_code}"))
 
                 # If the request timed out, record the error and retry after a delay
                 except httpx.TimeoutException:

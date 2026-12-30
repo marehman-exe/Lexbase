@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from core.security import (
     verify_password, hash_password,
     create_access_token, create_refresh_token,
-    decode_token, REFRESH_TOKEN_EXPIRE_DAYS,
+    decode_token, is_user_and_firm_active, REFRESH_TOKEN_EXPIRE_DAYS,
 )
 # ORM models for refresh token storage and user lookup
 from models.orm import RefreshToken, User
@@ -42,7 +42,7 @@ def authenticate_user(db: Session, email: str, password: str) -> User | None:
     password_ok = verify_password(password, target_hash)
 
     # Return None for any failure so the caller cannot distinguish which check failed
-    if not user or not password_ok or not user.is_active:
+    if not user or not password_ok or not is_user_and_firm_active(db, user):
         return None
     return user
 
@@ -112,9 +112,9 @@ def refresh_access_token(db: Session, raw_refresh_token: str) -> tuple[str, str]
     if db_token.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
         return None
 
-    # Confirm the owning user still exists and is active before rotating
+    # Confirm the owning user and firm still exist and are active before rotating
     user = db.query(User).filter(User.id == db_token.user_id, User.is_active == True).first()
-    if not user:
+    if not user or not is_user_and_firm_active(db, user):
         return None
 
     # Revoke old token before issuing new pair

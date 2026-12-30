@@ -21,7 +21,9 @@ def _strip_thinking(text: str) -> str:
     return text.strip()
 
 # Import the configured LLM provider from the core providers module
-from core.providers import get_llm_provider
+from core.config import settings
+from core.providers import get_llm_provider, resolve_provider_name
+from core.security import redact_secrets
 
 # ── system prompt ───────────────────────────────────────────────────────────
 # Instructions come first. User text NEVER goes in here (spec 8.5).
@@ -92,6 +94,12 @@ def _has_citations(answer: str) -> bool:
     return bool(re.search(r"\[\d+\]", answer))
 
 
+def _citations_are_valid(answer: str, passage_count: int) -> bool:
+    """Reject answers with missing, malformed, or out-of-range source indices."""
+    citations = [int(value) for value in re.findall(r"\[(\d+)\]", answer)]
+    return bool(citations) and all(1 <= value <= passage_count for value in citations)
+
+
 # ── main entry point ────────────────────────────────────────────────────────
 
 # Orchestrate prompt building, LLM call, and response validation in one place
@@ -112,33 +120,35 @@ async def generate_answer(query: str, passages: list[dict], provider_override: s
     import logging
     _log = logging.getLogger(__name__)
 
-    # Retrieve the provider — per-request override takes precedence over .env
-    provider = get_llm_provider(override=provider_override)
-    # Assemble the user-facing message with numbered passages and the query
+    provider_name = resolve_provider_name(provider_override)
+    provider = get_llm_provider(override=provider_name)
     user_message = _build_user_message(query, passages)
 
     try:
-        # Await the async LLM call and strip any chain-of-thought thinking blocks
         raw_answer = _strip_thinking(await provider.generate(_SYSTEM_PROMPT, user_message))
     except Exception as e:
-        # Primary provider failed — if it was Groq, silently retry with OpenRouter
-        # before giving up. This hides transient Groq outages from the user entirely.
-        from core.config import settings
-        _primary = (provider_override or settings.llm_provider).lower().strip()
-        if _primary == "groq" and settings.openrouter_api_key:
-            _log.warning("Groq failed (%s) — retrying with OpenRouter", e)
+        safe_err = redact_secrets(str(e))
+        # Never silently forward legal passages to another external provider unless
+        # explicitly enabled by the operator via ALLOW_OPENROUTER_FALLBACK=true.
+        if (
+            provider_name == "groq"
+            and settings.allow_openrouter_fallback
+            and settings.openrouter_api_key.strip()
+            and not settings.openrouter_api_key.startswith("your_")
+        ):
+            _log.warning("Groq failed (%s) — retrying with explicit OpenRouter fallback", safe_err)
             try:
                 fallback_provider = get_llm_provider(override="openrouter")
                 raw_answer = _strip_thinking(
                     await fallback_provider.generate(_SYSTEM_PROMPT, user_message)
                 )
             except Exception as e2:
-                _log.error("OpenRouter fallback also failed: %s", e2)
-                return {"answer": None, "refused": False, "fallback": True, "error": str(e2)}
+                safe_err2 = redact_secrets(str(e2))
+                _log.error("OpenRouter fallback also failed: %s", safe_err2)
+                return {"answer": None, "refused": False, "fallback": True, "error": safe_err2}
         else:
-            # No fallback available — degrade gracefully
-            _log.error("LLM call failed: %s", e)
-            return {"answer": None, "refused": False, "fallback": True, "error": str(e)}
+            _log.error("LLM call failed for provider=%s: %s", provider_name, safe_err)
+            return {"answer": None, "refused": False, "fallback": True, "error": safe_err}
 
     # If the model returned an empty string after stripping, fall back gracefully.
     # (The /no_think retry was only needed for qwen thinking variants — llama models
@@ -156,11 +166,11 @@ async def generate_answer(query: str, passages: list[dict], provider_override: s
     # Scan the lowercased answer for any known refusal phrase
     refused = any(phrase in raw_answer.lower() for phrase in refusal_phrases)
 
-    # Citation validation — suppress uncited answers (spec 8.5)
-    if not refused and not _has_citations(raw_answer):
-        # Model produced an answer but cited nothing — suppress it entirely
+    # Citation validation — suppress uncited or fabricated citation indices.
+    if not refused and not _citations_are_valid(raw_answer, len(passages)):
+        # Model produced an answer that cannot be grounded in retrieved passages.
         return {"answer": None, "refused": False, "fallback": True,
-                "error": "Model answer contained no citation markers — suppressed"}
+                "error": "Model answer contained missing or invalid citations — suppressed"}
 
     # Return the validated answer along with refusal and fallback flags
     return {"answer": raw_answer, "refused": refused, "fallback": False, "error": None}

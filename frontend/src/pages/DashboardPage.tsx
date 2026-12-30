@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom'
 // useAuth provides the current user object and the logout helper
 import { useAuth } from '../context/AuthContext'
 // The shared axios instance used to call the logout endpoint on the server
-import api from '../lib/api'
+import api, { API_BASE_URL } from '../lib/api'
 // Sidebar renders the left-hand navigation panel
 import Sidebar from '../components/Sidebar'
 // Page shown when the user must set a new password on first login
@@ -50,7 +50,7 @@ export default function DashboardPage() {
           const storedRefresh = localStorage.getItem('refresh_token') ?? ''
           try {
             const res = await fetch(
-              `${import.meta.env.VITE_API_BASE_URL}/auth/refresh`,
+              `${API_BASE_URL}/auth/refresh`,
               {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

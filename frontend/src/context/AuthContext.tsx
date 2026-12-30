@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { jwtDecode } from 'jwt-decode'
+import { API_BASE_URL, HAS_BACKEND } from '../lib/api'
 import type { TokenPayload, UserRole } from '../types/auth'
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -76,10 +77,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const refreshToken = localStorage.getItem('refresh_token')
       const mustChangePw = localStorage.getItem('must_change_pw') === 'true'
 
-      if (refreshToken && import.meta.env.VITE_API_BASE_URL) {
+      if (refreshToken && HAS_BACKEND) {
         try {
           const res = await fetch(
-            `${import.meta.env.VITE_API_BASE_URL}/auth/refresh`,
+            `${API_BASE_URL}/auth/refresh`,
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },

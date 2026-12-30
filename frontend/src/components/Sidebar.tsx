@@ -2,11 +2,12 @@
 // This component renders the left-hand navigation panel that is
 // visible on every page once the user is signed in.
 
+import React from 'react'
 // Import the UserRole type to determine which nav items to show
 import type { UserRole } from '../types/auth'
 
 // Describes a single entry in the navigation menu
-interface NavItem { key: string; label: string; icon: JSX.Element }
+interface NavItem { key: string; label: string; icon: React.ReactElement }
 
 // All props the Sidebar component needs from its parent
 interface Props {

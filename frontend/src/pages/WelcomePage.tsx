@@ -137,8 +137,8 @@ const CONTENT = {
   cta: {
     heading: 'Your documents already contain the answer.',
     body: 'LexBase helps you find it, trace it to its source, and spend your time on analysis — not the search that precedes it.',
-    cta1: 'Request access on GitHub',
-    cta2: 'View the repository',
+    cta1: 'Sign in to LexBase',
+    cta2: 'Read deployment guide',
   },
   footer: {
     desc: 'Legal document research for law firms.',
@@ -147,7 +147,7 @@ const CONTENT = {
       { label: 'Documentation',  href: `${GITHUB_URL}#readme` },
       { label: 'Issues',         href: `${GITHUB_URL}/issues` },
     ],
-    licence: 'MIT licence',
+    licence: 'Self-hosted deployment',
     credit: '[Your Name] · [Organisation]',
   },
 } as const
@@ -1032,7 +1032,7 @@ export default function WelcomePage() {
             </p>
 
             <div style={{ display: 'flex', gap: '0.625rem', flexWrap: 'wrap', marginBottom: '0.875rem' }}>
-              <BtnPrimary href={GITHUB_URL} size="lg">{CONTENT.hero.cta1}</BtnPrimary>
+              <BtnPrimary href="/login" size="lg">Sign in to LexBase</BtnPrimary>
               <BtnGhost href="#how" size="lg">{CONTENT.hero.cta2}</BtnGhost>
             </div>
 
@@ -1099,7 +1099,7 @@ export default function WelcomePage() {
                       maxWidth: 560, margin: '0 0 2.5rem' }}>
             {CONTENT.why.body}
           </p>
-          <NarrativeSlideshow onAccess={() => window.open(GITHUB_URL, '_blank', 'noopener,noreferrer')} />
+          <NarrativeSlideshow onAccess={() => { window.location.href = '/login' }} />
         </div>
       </section>
 
@@ -1268,9 +1268,9 @@ export default function WelcomePage() {
             {CONTENT.cta.body}
           </p>
           <div style={{ display: 'flex', gap: '0.625rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <BtnPrimary href={GITHUB_URL} size="lg">{CONTENT.cta.cta1}</BtnPrimary>
-            <BtnGhost href={GITHUB_URL} light size="lg">
-              <IconGithub s={16} /> {CONTENT.cta.cta2}
+            <BtnPrimary href="/login" size="lg">{CONTENT.cta.cta1}</BtnPrimary>
+            <BtnGhost href="/" light size="lg">
+              {CONTENT.cta.cta2}
             </BtnGhost>
           </div>
         </div>

@@ -90,7 +90,9 @@ def login(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
 
 # Swagger UI login endpoint — accepts form-encoded username/password instead of JSON
 @router.post("/token", response_model=TokenResponse, include_in_schema=False)
+@limiter.limit("10/minute")
 def login_form(
+    request: Request,
     form: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
@@ -118,7 +120,8 @@ def login_form(
 
 # Token refresh endpoint — exchanges a valid refresh token for a brand new token pair
 @router.post("/refresh", response_model=TokenResponse)
-def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
+@limiter.limit("20/minute")
+def refresh(request: Request, body: RefreshRequest, db: Session = Depends(get_db)):
     """Exchange a valid refresh token for a new token pair."""
     result = refresh_access_token(db, body.refresh_token)
     # Return 401 if the refresh token is missing, expired, or already revoked

@@ -4,6 +4,18 @@
 !.env.example
 !backend/.env.example
 !frontend/.env.example
+Lexbase Logins.txt
+seed-users.json
+backend/seed-users.json
+*.pem
+*.key
+
+# ── Terraform state / local cache ────────────────────────────────────────────
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
 
 # ── Python ───────────────────────────────────────────────────────────────────
 __pycache__/

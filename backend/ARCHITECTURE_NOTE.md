@@ -69,10 +69,7 @@ is stored only in the database and is never used on disk.
 
 **Why acceptable for MVP:** Single-server deployment; no horizontal scaling.
 
-**Production fix:** S3 or MinIO. The `save_file` and `delete_file` functions in
-`ingestion_service.py` are the only two touch-points. Replacing them with boto3 calls
-is a one-file change. The rest of the system does not interact with the filesystem
-directly.
+**Production fix:** S3 or MinIO via `backend/services/document_storage.py`, which is now wired into `ingestion_service.py` and `api/documents.py` using firm-scoped keys (`<firm_id>/<uuid>.pdf`) and the AWS SDK default credential chain. Also see `backend/services/agent_boundaries.py` for the server-side tool/budget boundary designed for future LangChain/LangGraph/Deep Agents workflows.
 
 ---
 

@@ -7,7 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 // Auth context hook to read the currently logged-in user and their role
 import { useAuth } from '../context/AuthContext'
 // Pre-configured axios instance that points at the backend API
-import api from '../lib/api'
+import api, { downloadDocumentPdf, openDocumentPdf } from '../lib/api'
 
 // ── types ──────────────────────────────────────────────────────────────────────
 
@@ -41,23 +41,14 @@ function fmtTime(iso: string): string {
   })
 }
 
-// Opens a PDF served by the backend at a specific page in a new browser tab
+// Opens a PDF served by the backend at a specific page using Bearer auth
 function openPdfAtPage(docId: string, page: number) {
-  const token = localStorage.getItem('access_token') ?? ''
-  const base  = import.meta.env.VITE_API_BASE_URL
-  const url   = `${base}/documents/${docId}/file?token=${encodeURIComponent(token)}#page=${page}`
-  window.open(url, '_blank', 'noopener,noreferrer')
+  void openDocumentPdf(docId, page)
 }
 
-// Triggers a browser save-dialog download of the PDF
+// Triggers a browser save-dialog download of the PDF using Bearer auth
 function downloadPdf(docId: string, filename: string) {
-  const token = localStorage.getItem('access_token') ?? ''
-  const base  = import.meta.env.VITE_API_BASE_URL
-  const url   = `${base}/documents/${docId}/file?token=${encodeURIComponent(token)}&download=true`
-  const a     = document.createElement('a')
-  a.href      = url
-  a.download  = filename
-  a.click()
+  void downloadDocumentPdf(docId, filename)
 }
 
 // ── sub-components ────────────────────────────────────────────────────────────

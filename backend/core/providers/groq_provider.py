@@ -10,6 +10,7 @@ import httpx
 from core.llm_provider import LLMProvider
 # Import app settings to read the Groq API key and chosen model name
 from core.config import settings
+from core.security import redact_secrets
 
 # The full URL for Groq's chat completions API endpoint
 _BASE_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -32,9 +33,12 @@ class GroqProvider(LLMProvider):
         Retries up to _MAX_RETRIES times on transient errors with exponential backoff.
         Raises RuntimeError if all retries fail.
         """
+        api_key = settings.groq_api_key.strip()
+        if not api_key or api_key.startswith("your_"):
+            raise RuntimeError("Groq API key is not configured on the server")
         # Build the authorization and content-type headers for the API request
         headers = {
-            "Authorization": f"Bearer {settings.groq_api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         # Build the request body with the model name, messages, and generation settings
@@ -69,15 +73,13 @@ class GroqProvider(LLMProvider):
                     if resp.status_code == 200:
                         return resp.json()["choices"][0]["message"]["content"]
 
-                    # On a retryable error, wait with exponential backoff and try again
                     if resp.status_code in _RETRY_CODES:
-                        last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
+                        last_error = f"HTTP {resp.status_code}"
                         await asyncio.sleep(2 ** attempt)
                         continue
 
                     # Non-retryable error (400, 401, 403 etc.)
-                    # Raise immediately — retrying won't help these errors
-                    raise RuntimeError(f"Groq error {resp.status_code}: {resp.text[:200]}")
+                    raise RuntimeError(redact_secrets(f"Groq error {resp.status_code}"))
 
                 # If the request timed out, record the error and retry after a delay
                 except httpx.TimeoutException:

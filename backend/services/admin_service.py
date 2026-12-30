@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 # Password hashing utility for storing new passwords securely
 from core.security import hash_password
-# ORM models for firms, users, and their role values
-from models.orm import Firm, User, UserRole
+# ORM models for firms, users, refresh tokens, and their role values
+from models.orm import Firm, RefreshToken, User, UserRole
 # Repository layer for all user and firm database operations
 from repositories.user_repo import UserRepository
 
@@ -83,8 +83,22 @@ def set_lawyer_active(db: Session, lawyer_id: uuid.UUID, active: bool) -> User:
     if not user:
         raise ValueError("Lawyer not found")
     repo = UserRepository(db)
-    # Update the is_active flag on the user row via the repository
+    # Update the is_active flag on the Lawyer and their Firm so Associates/Paralegals
+    # in a suspended firm are also blocked immediately.
     repo.set_active(user, active)
+    if user.firm_id is not None:
+        firm = db.query(Firm).filter(Firm.id == user.firm_id).first()
+        if firm is not None:
+            firm.is_active = active
+        if not active:
+            firm_user_ids = [
+                row[0] for row in db.query(User.id).filter(User.firm_id == user.firm_id).all()
+            ]
+            if firm_user_ids:
+                db.query(RefreshToken).filter(
+                    RefreshToken.user_id.in_(firm_user_ids),
+                    RefreshToken.revoked == False,
+                ).update({"revoked": True}, synchronize_session=False)
     db.commit()
     db.refresh(user)
     return user

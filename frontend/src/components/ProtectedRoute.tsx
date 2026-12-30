@@ -6,6 +6,7 @@
 import { Navigate } from 'react-router-dom'
 // useAuth provides access to the current user from the AuthContext
 import { useAuth } from '../context/AuthContext'
+import { HAS_BACKEND } from '../lib/api'
 // UserRole type used to validate that the user's role is in the allowed list
 import type { UserRole } from '../types/auth'
 
@@ -57,7 +58,7 @@ export default function ProtectedRoute({ children, roles }: Props) {
   if (initialising) return <LoadingScreen />
 
   // No user in state — send to login if backend is configured, else welcome page
-  if (!user) return <Navigate to={import.meta.env.VITE_API_BASE_URL ? '/login' : '/'} replace />
+  if (!user) return <Navigate to={HAS_BACKEND ? '/login' : '/'} replace />
 
   // A roles list was provided and the user's role is not in it — deny access
   if (roles && !roles.includes(user.role)) {

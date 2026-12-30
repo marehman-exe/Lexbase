@@ -4,7 +4,7 @@
 import uuid
 
 # Import FastAPI tools for routing, dependency injection, and validation
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 # Import Pydantic for request/response shapes
 from pydantic import BaseModel
 # Import the SQLAlchemy session type
@@ -83,9 +83,14 @@ def patch_generate(
     Update the generate_resp column on a record that was saved earlier.
     Scoped to current_user so a user cannot overwrite someone else's row.
     """
+    try:
+        record_uuid = uuid.UUID(body.record_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid record_id")
     repo = ChatHistoryRepository(db)
     repo.set_generate_resp(
-        record_id=uuid.UUID(body.record_id),
+        record_id=record_uuid,
+        firm_id=current_user.firm_id,
         user_id=current_user.id,
         generate_resp=body.generate_resp,
     )
@@ -105,5 +110,5 @@ def get_history(
     newest first. Each row includes the full search and generate response blobs.
     """
     repo = ChatHistoryRepository(db)
-    rows = repo.get_recent(user_id=current_user.id, days=7, limit=100)
+    rows = repo.get_recent(firm_id=current_user.firm_id, user_id=current_user.id, days=7, limit=100)
     return rows

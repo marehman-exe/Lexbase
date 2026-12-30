@@ -10,15 +10,12 @@ import { useNavigate, Navigate } from 'react-router-dom'
 // useAuth gives us the login() helper that stores the user in context
 import { useAuth } from '../context/AuthContext'
 // The pre-configured axios instance that points at the backend
-import api from '../lib/api'
+import api, { HAS_BACKEND } from '../lib/api'
 // TypeScript shape of the JSON response body from the login endpoint
 import type { TokenResponse } from '../types/auth'
 
 // Full-page login form component — no auth required to render this
 export default function LoginPage() {
-  // If no backend is configured (demo / welcome-page-only deploy),
-  // redirect straight back to the welcome page instead of showing a broken form.
-  if (!import.meta.env.VITE_API_BASE_URL) return <Navigate to="/" replace />
   // Pull the login helper out of the auth context
   const { login }  = useAuth()
   // Router hook used to redirect to /dashboard after successful login
@@ -30,6 +27,10 @@ export default function LoginPage() {
   const [loading,  setLoading]  = useState(false)
   // Toggles the password field between hidden dots and visible plain text
   const [showPw,   setShowPw]   = useState(false)
+
+  // If no backend is configured (demo / welcome-page-only deploy),
+  // redirect straight back to the welcome page instead of showing a broken form.
+  if (!HAS_BACKEND) return <Navigate to="/" replace />
 
   // Called when the user submits the login form
   // Prevents the default browser form submission and calls the API

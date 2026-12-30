@@ -1,0 +1,25 @@
+[
+  // Example lawyer account. Replace every example value before seeding.
+  // Keep the password inside double quotes, like "a strong password".
+  {
+    "email": "lawyer@example.test",
+    "password": "ReplaceWithAUniqueStrongPassword!",
+    "role": "lawyer",
+    "firm_name": "Example Law Firm"
+  },
+  // Associate and paralegal accounts must use the exact same firm_name as
+  // an existing lawyer account above. Remove examples you do not need.
+  {
+    "email": "associate@example.test",
+    "password": "ReplaceWithAnotherStrongPassword!",
+    "role": "associate",
+    "firm_name": "Example Law Firm"
+  },
+  {
+    "email": "paralegal@example.test",
+    "password": "ReplaceWithAnotherStrongPassword!",
+    "role": "paralegal",
+    "firm_name": "Example Law Firm"
+  }
+  // Separate account objects with commas. Do not put a comma after the final one.
+]

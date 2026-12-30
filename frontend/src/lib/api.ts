@@ -5,10 +5,16 @@
 // Import axios for making HTTP requests to the backend API
 import axios from 'axios'
 
+// Backend base URL (supports full URL like https://api.example.com or relative prefix like /api)
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+export const HAS_BACKEND =
+  import.meta.env.VITE_API_BASE_URL !== undefined &&
+  import.meta.env.VITE_API_BASE_URL !== 'disabled'
+
 // Create a pre-configured axios instance pointing at the backend base URL.
 // All API calls in the app import and use this instance instead of raw axios.
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: API_BASE_URL,
 })
 
 // Attach access token to every outgoing request
@@ -83,7 +89,7 @@ api.interceptors.response.use(
 
       // Call the backend refresh endpoint to exchange the old token for new ones
       const { data } = await axios.post(
-        `${import.meta.env.VITE_API_BASE_URL}/auth/refresh`,
+        `${API_BASE_URL}/auth/refresh`,
         { refresh_token: refreshToken },
       )
 
@@ -113,6 +119,33 @@ api.interceptors.response.use(
     }
   },
 )
+
+// Fetch a PDF using the authenticated Axios client (Bearer header, no JWT in URLs)
+export async function openDocumentPdf(docId: string, page = 1): Promise<void> {
+  const res = await api.get<Blob>(`/documents/${docId}/file`, {
+    responseType: 'blob',
+  })
+  const blob = new Blob([res.data], { type: 'application/pdf' })
+  const objectUrl = URL.createObjectURL(blob)
+  window.open(`${objectUrl}#page=${page}`, '_blank', 'noopener,noreferrer')
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+}
+
+export async function downloadDocumentPdf(docId: string, filename: string): Promise<void> {
+  const res = await api.get<Blob>(`/documents/${docId}/file`, {
+    params: { download: true },
+    responseType: 'blob',
+  })
+  const blob = new Blob([res.data], { type: 'application/pdf' })
+  const objectUrl = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = objectUrl
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+}
 
 // Export the configured axios instance for use throughout the application
 export default api

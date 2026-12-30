@@ -48,16 +48,21 @@ class ChatHistoryRepository(BaseRepository):
     def set_generate_resp(
         self,
         record_id: uuid.UUID,
+        firm_id: uuid.UUID,
         user_id: uuid.UUID,
         generate_resp: dict,
     ) -> None:
         """
         Update only the generate_resp column for a record that already exists.
-        Scoped to user_id to prevent cross-user writes.
+        Scoped to firm_id and user_id to prevent cross-tenant or cross-user writes.
         """
         entry = (
             self.db.query(ChatHistory)
-            .filter(ChatHistory.id == record_id, ChatHistory.user_id == user_id)
+            .filter(
+                ChatHistory.id == record_id,
+                ChatHistory.firm_id == firm_id,
+                ChatHistory.user_id == user_id,
+            )
             .first()
         )
         if entry:
@@ -67,6 +72,7 @@ class ChatHistoryRepository(BaseRepository):
     # Return chat history rows for this user from the last 7 days, newest first
     def get_recent(
         self,
+        firm_id: uuid.UUID,
         user_id: uuid.UUID,
         days: int = 7,
         limit: int = 100,
@@ -79,6 +85,7 @@ class ChatHistoryRepository(BaseRepository):
         rows = (
             self.db.query(ChatHistory)
             .filter(
+                ChatHistory.firm_id == firm_id,
                 ChatHistory.user_id == user_id,
                 ChatHistory.created_at >= cutoff,
             )

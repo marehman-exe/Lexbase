@@ -4,6 +4,8 @@
 
 // Import React Router utilities for declarative routing
 import { Routes, Route, Navigate } from 'react-router-dom'
+// Import the public welcome / landing page
+import WelcomePage from './pages/WelcomePage'
 // Import the login page shown to unauthenticated users
 import LoginPage from './pages/LoginPage'
 // Import the main dashboard shown after a successful login
@@ -16,6 +18,9 @@ export default function App() {
   return (
     // Routes container — only the first matching Route is rendered
     <Routes>
+      {/* Public welcome page — shown at the root URL */}
+      <Route path="/" element={<WelcomePage />} />
+
       {/* Public route: anyone can visit /login without being signed in */}
       <Route path="/login" element={<LoginPage />} />
 
@@ -29,8 +34,8 @@ export default function App() {
           </ProtectedRoute>
         }
       />
-      {/* Catch-all — redirect to login */}
-      <Route path="*" element={<Navigate to="/login" replace />} />
+      {/* Catch-all — redirect to welcome page */}
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }
