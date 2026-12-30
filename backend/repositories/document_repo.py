@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 # ORM models for documents, their text chunks, and status lifecycle values
-from models.orm import Document, Chunk, DocumentStatus
+from models.orm import Document, Chunk, DocumentStatus, Firm
 # BaseRepository provides the shared db session attribute
 from repositories.base import BaseRepository
 
@@ -36,6 +36,18 @@ class DocumentRepository(BaseRepository):
 
     # ── document queries ───────────────────────────────────────────────────
 
+    def lock_firm_documents(self, firm_id: uuid.UUID | None) -> None:
+        """Serialize uploads for one firm so concurrent batches respect its quota."""
+        firm_id = _require_firm_id(firm_id)
+        firm = (
+            self.db.query(Firm)
+            .filter(Firm.id == firm_id)
+            .with_for_update()
+            .first()
+        )
+        if not firm:
+            raise PermissionError("Firm not found for document upload")
+
     # Count how many documents belong to a specific firm regardless of status
     def count_documents_in_firm(self, firm_id: uuid.UUID | None) -> int:
         """Count all documents for this firm (any status)."""
@@ -54,6 +66,7 @@ class DocumentRepository(BaseRepository):
         original_filename: str,
         stored_filename: str,
         size_bytes: int,
+        content_fingerprint: str | None = None,
     ) -> Document:
         """Insert a document row with status=pending."""
         firm_id = _require_firm_id(firm_id)
@@ -65,12 +78,54 @@ class DocumentRepository(BaseRepository):
             original_filename=original_filename,
             stored_filename=stored_filename,
             size_bytes=size_bytes,
+            content_fingerprint=content_fingerprint,
             status=DocumentStatus.PENDING,
         )
         self.db.add(doc)
         # Flush to get the auto-generated fields without committing the transaction
         self.db.flush()
         return doc
+
+    def create_documents_batch(
+        self,
+        firm_id: uuid.UUID | None,
+        uploaded_by: uuid.UUID,
+        uploads: list[tuple[str, str, int, str | None]],
+    ) -> list[Document]:
+        """Insert a prepared batch of documents in one flush."""
+        firm_id = _require_firm_id(firm_id)
+        documents = [
+            Document(
+                id=uuid.uuid4(),
+                firm_id=firm_id,
+                uploaded_by=uploaded_by,
+                original_filename=original_filename,
+                stored_filename=stored_filename,
+                size_bytes=size_bytes,
+                content_fingerprint=content_fingerprint,
+                status=DocumentStatus.PENDING,
+            )
+            for original_filename, stored_filename, size_bytes, content_fingerprint in uploads
+        ]
+        self.db.add_all(documents)
+        self.db.flush()
+        return documents
+
+    def get_document_by_content_fingerprint(
+        self,
+        firm_id: uuid.UUID | None,
+        content_fingerprint: str,
+    ) -> Document | None:
+        """Return a same-firm document with identical normalized text."""
+        firm_id = _require_firm_id(firm_id)
+        return (
+            self.db.query(Document)
+            .filter(
+                Document.firm_id == firm_id,
+                Document.content_fingerprint == content_fingerprint,
+            )
+            .first()
+        )
 
     # Return a specific document only if it belongs to the given firm
     def get_document(self, firm_id: uuid.UUID | None, document_id: uuid.UUID) -> Document | None:

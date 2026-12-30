@@ -46,9 +46,7 @@ class OllamaProvider(LLMProvider):
                 {"role": "user",   "content": user_message},
             ],
             "temperature": 0.1,
-            # 800 tokens is enough for the structured ## Summary/Key Findings/Sources
-            # format. Requesting more just means waiting longer for the model to stop.
-            "max_tokens":  800,
+            "max_tokens":  350,
             # Keep the model warm in VRAM — eliminates the 5–15s cold-load penalty
             # that happens when the model was unloaded after 5min of inactivity.
             "keep_alive":  "10m",
@@ -57,8 +55,8 @@ class OllamaProvider(LLMProvider):
                 # Extend context window to fit 10 passages + system prompt comfortably.
                 # Default is 2048 which can silently truncate long passage blocks.
                 "num_ctx":     4096,
-                # num_predict mirrors max_tokens at the llama.cpp layer — belt and braces.
-                "num_predict": 800,
+                # num_predict mirrors max_tokens at the llama.cpp layer.
+                "num_predict": 350,
             },
         }
 

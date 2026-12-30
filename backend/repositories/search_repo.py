@@ -12,12 +12,16 @@ from sqlalchemy.orm import Session
 from repositories.base import BaseRepository
 # Reuse the firm_id guard from the document repository for consistent enforcement
 from repositories.document_repo import _require_firm_id
+from services.case_relevance import (
+    extract_case_citations,
+    has_case_disposition,
+    is_case_outcome_query,
+)
 
 
 # RRF constant — standard value from the original paper.
 # Adding 60 to rank prevents very high-ranked results from dominating too much.
 _RRF_K = 60
-
 
 # Repository class for vector, keyword, and hybrid search operations
 class SearchRepository(BaseRepository):
@@ -28,6 +32,7 @@ class SearchRepository(BaseRepository):
         firm_id: uuid.UUID | None,
         query_vector: list[float],
         limit: int = 20,
+        document_id: uuid.UUID | None = None,
     ) -> list[dict]:
         """
         Find the `limit` nearest chunks to query_vector for this firm.
@@ -53,6 +58,7 @@ class SearchRepository(BaseRepository):
             JOIN documents d ON d.id = c.document_id
             WHERE c.firm_id = :firm_id
               AND c.embedding IS NOT NULL
+              AND (:document_id IS NULL OR c.document_id = :document_id)
             ORDER BY c.embedding <=> CAST(:qvec AS vector)
             LIMIT :limit
         """)
@@ -60,6 +66,7 @@ class SearchRepository(BaseRepository):
         rows = self.db.execute(sql, {
             "qvec":    vector_str,
             "firm_id": str(firm_id),
+            "document_id": str(document_id) if document_id else None,
             "limit":   limit,
         }).fetchall()
         return [dict(r._mapping) for r in rows]
@@ -70,6 +77,7 @@ class SearchRepository(BaseRepository):
         firm_id: uuid.UUID | None,
         query: str,
         limit: int = 20,
+        document_id: uuid.UUID | None = None,
     ) -> list[dict]:
         """
         Full-text search using the generated tsvector column.
@@ -91,6 +99,7 @@ class SearchRepository(BaseRepository):
             JOIN documents d ON d.id = c.document_id
             WHERE c.firm_id = :firm_id
               AND c.text_search @@ plainto_tsquery('english', :query)
+              AND (:document_id IS NULL OR c.document_id = :document_id)
             ORDER BY rank DESC
             LIMIT :limit
         """)
@@ -98,6 +107,7 @@ class SearchRepository(BaseRepository):
         rows = self.db.execute(sql, {
             "query":   query,
             "firm_id": str(firm_id),
+            "document_id": str(document_id) if document_id else None,
             "limit":   limit,
         }).fetchall()
         return [dict(r._mapping) for r in rows]
@@ -110,6 +120,7 @@ class SearchRepository(BaseRepository):
         query_text: str,
         top_n: int = 10,
         relevance_floor: float = 0.0,
+        document_id: uuid.UUID | None = None,
     ) -> list[dict]:
         """
         Reciprocal Rank Fusion of vector and keyword results.
@@ -136,8 +147,18 @@ class SearchRepository(BaseRepository):
         """
         # Fetch a larger candidate pool so RRF has room to rerank before trimming
         pool = top_n * 3
-        vec_results = self.vector_search(firm_id, query_vector, limit=pool)
-        kw_results  = self.keyword_search(firm_id, query_text,   limit=pool)
+        vec_results = self.vector_search(
+            firm_id,
+            query_vector,
+            limit=pool,
+            document_id=document_id,
+        )
+        kw_results = self.keyword_search(
+            firm_id,
+            query_text,
+            limit=pool,
+            document_id=document_id,
+        )
 
         # Build RRF score map: chunk_id → {rrf_score, row data}
         scores: dict[str, dict] = {}
@@ -168,6 +189,26 @@ class SearchRepository(BaseRepository):
         # corpus does not contain enough relevant passages — which is correct.
         if relevance_floor > 0.0:
             ranked = [r for r in ranked if float(r.get("similarity", 0.0)) >= relevance_floor]
+
+        # A docket-specific outcome question must not be answered from a different
+        # case that happens to discuss similar legal language.
+        case_citations = extract_case_citations(query_text)
+        if case_citations and is_case_outcome_query(query_text):
+            filename_doc_ids = {
+                str(row["document_id"])
+                for row in ranked
+                if extract_case_citations(str(row.get("filename", ""))) & case_citations
+            }
+            matching_doc_ids = filename_doc_ids or {
+                str(row["document_id"])
+                for row in ranked
+                if extract_case_citations(str(row.get("text", ""))) & case_citations
+            }
+            ranked = [
+                row for row in ranked
+                if str(row["document_id"]) in matching_doc_ids
+                and has_case_disposition(str(row.get("text", "")))
+            ]
 
         # ── Near-duplicate suppression ───────────────────────────────────────
         # Adjacent chunks from the same document overlap heavily in text.

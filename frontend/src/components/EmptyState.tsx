@@ -31,7 +31,7 @@ export default function EmptyState({ icon, title, body, action }: Props) {
       {action && (
         <button
           onClick={action.onClick}
-          style={{ backgroundColor: 'var(--color-accent)', color: '#fff' }}
+          style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-accent-foreground)' }}
           className="mt-5 px-4 py-2 text-sm font-medium rounded-md hover:opacity-90 transition-opacity"
         >
           {action.label}

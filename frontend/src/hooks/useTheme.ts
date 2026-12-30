@@ -1,40 +1,53 @@
-// useTheme.ts — persists light/dark preference in localStorage
-// Applies/removes the `dark` class on <html> immediately.
-// Any component can call this hook to read the current theme
-// and toggle between light and dark mode.
+import { useEffect, useState } from 'react'
 
-// useState manages the active theme value; useEffect reacts to changes
-import { useState, useEffect } from 'react'
+export type Theme = 'light' | 'dark'
+export type ThemePreference = Theme | 'system'
 
-// Union type that restricts theme to only the two supported values
-type Theme = 'light' | 'dark'
+const THEME_STORAGE_KEY = 'theme'
 
-// Custom hook that returns the current theme and a toggle function
+function getSystemTheme(): Theme {
+  return typeof window !== 'undefined'
+    && window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light'
+}
+
+function getPreference(): ThemePreference {
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY)
+    return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
+  } catch {
+    return 'system'
+  }
+}
+
 export function useTheme() {
-  // Initialise from localStorage so the user's choice survives a page reload
-  const [theme, setThemeState] = useState<Theme>(() => {
-    const stored = localStorage.getItem('theme') as Theme | null
-    return stored ?? 'light'
-  })
+  const [preference, setPreference] = useState<ThemePreference>(getPreference)
+  const [systemTheme, setSystemTheme] = useState<Theme>(getSystemTheme)
+  const theme = preference === 'system' ? systemTheme : preference
 
-  // Apply class to <html> whenever theme changes
-  // Adding 'dark' to the root element activates all dark-mode Tailwind variants
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const updateSystemTheme = (event: MediaQueryListEvent) =>
+      setSystemTheme(event.matches ? 'dark' : 'light')
+    media.addEventListener('change', updateSystemTheme)
+    return () => media.removeEventListener('change', updateSystemTheme)
+  }, [])
+
   useEffect(() => {
     const root = document.documentElement
-    if (theme === 'dark') {
-      root.classList.add('dark')
-    } else {
-      root.classList.remove('dark')
+    root.dataset.theme = theme
+    root.dataset.themePreference = preference
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, preference)
+    } catch {
+      // Theme changes still apply for the current page when storage is unavailable.
     }
-    // Persist the choice so it is restored the next time the page loads
-    localStorage.setItem('theme', theme)
-  }, [theme])
+  }, [preference, theme])
 
-  // Flip between light and dark; each call inverts whatever is currently active
   function toggleTheme() {
-    setThemeState(t => t === 'light' ? 'dark' : 'light')
+    setPreference(theme === 'dark' ? 'light' : 'dark')
   }
 
-  // Return the current theme string and the toggle function to the caller
-  return { theme, toggleTheme }
+  return { theme, preference, setPreference, toggleTheme }
 }

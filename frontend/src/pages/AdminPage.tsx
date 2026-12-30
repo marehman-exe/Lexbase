@@ -30,19 +30,19 @@ interface CreateLawyerResponse {
 const inputCls = "w-full rounded-xl border py-3 px-4 text-sm focus:outline-none"
 // Shared inline style object for all text inputs on this page
 const inputStyle: React.CSSProperties = {
-  borderColor: '#cfd6d1', backgroundColor: '#fbfcfa', color: '#102a43',
+  borderColor: 'var(--color-border)', backgroundColor: 'var(--color-main)', color: 'var(--color-text)',
 }
 
 // Apply a gold focus ring when the user clicks into an input field
 function focusGold(e: React.FocusEvent<HTMLInputElement>) {
-  e.currentTarget.style.boxShadow = '0 0 0 2px #c58b2a'
-  e.currentTarget.style.borderColor = '#c58b2a'
+  e.currentTarget.style.boxShadow = '0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent)'
+  e.currentTarget.style.borderColor = 'var(--color-accent)'
 }
 
 // Remove the gold focus ring when the input loses focus
 function blurReset(e: React.FocusEvent<HTMLInputElement>) {
   e.currentTarget.style.boxShadow = 'none'
-  e.currentTarget.style.borderColor = '#cfd6d1'
+  e.currentTarget.style.borderColor = 'var(--color-border)'
 }
 
 // Main page component for super-admin lawyer account management
@@ -58,7 +58,11 @@ export default function AdminPage() {
   const [error,   setError]   = useState('')
 
   // Fetch the full list of lawyer accounts from the backend on mount
-  const { data: lawyers = [] } = useQuery<LawyerOut[]>({
+  const {
+    data: lawyers = [],
+    isLoading: lawyersLoading,
+    isError: lawyersError,
+  } = useQuery<LawyerOut[]>({
     queryKey: ['lawyers'],
     queryFn:  () => api.get('/admin/lawyers').then(r => r.data),
   })
@@ -101,8 +105,8 @@ export default function AdminPage() {
       {/* ── Page header ── */}
       {/* Title and description at the very top of the admin page */}
       <header className="mb-8">
-        <h1 className="text-2xl font-semibold" style={{ color: '#102a43' }}>Lawyer Accounts</h1>
-        <p className="mt-2 leading-relaxed" style={{ color: '#667085' }}>
+        <h1 className="text-2xl font-semibold" style={{ color: 'var(--color-text)' }}>Lawyer Accounts</h1>
+        <p className="mt-2 leading-relaxed" style={{ color: 'var(--color-muted)' }}>
           Create and manage law firm access to LexBase.
         </p>
       </header>
@@ -111,15 +115,15 @@ export default function AdminPage() {
       {/* Three summary stat cards: total, active, and suspended lawyer counts */}
       <div className="grid grid-cols-3 gap-4 mb-6">
         {[
-          { label: 'Total Lawyers', value: lawyers.length, sub: 'registered firms'  },
-          { label: 'Active',        value: active,         sub: 'active right now'  },
-          { label: 'Suspended',     value: lawyers.length - active, sub: 'suspended accounts' },
+          { label: 'Total Lawyers', value: lawyersLoading ? '—' : lawyers.length, sub: 'registered firms' },
+          { label: 'Active', value: lawyersLoading ? '—' : active, sub: 'active right now' },
+          { label: 'Suspended', value: lawyersLoading ? '—' : lawyers.length - active, sub: 'suspended accounts' },
         ].map(k => (
           <div key={k.label} className="rounded-2xl border bg-white p-5"
-               style={{ borderColor: '#d9ddd8' }}>
-            <p className="text-xs font-medium mb-2" style={{ color: '#667085' }}>{k.label}</p>
-            <p className="text-2xl font-bold" style={{ color: '#102a43' }}>{k.value}</p>
-            <p className="text-xs mt-1" style={{ color: '#aab4ad' }}>{k.sub}</p>
+               style={{ borderColor: 'var(--color-border)' }}>
+            <p className="text-xs font-medium mb-2" style={{ color: 'var(--color-muted)' }}>{k.label}</p>
+            <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>{k.value}</p>
+            <p className="text-xs mt-1" style={{ color: 'var(--color-muted)' }}>{k.sub}</p>
           </div>
         ))}
       </div>
@@ -127,18 +131,26 @@ export default function AdminPage() {
       {/* Create form */}
       {/* Card with inputs for firm name and email to create a new lawyer */}
       <div className="rounded-2xl border bg-white p-6 mb-6 max-w-xl"
-           style={{ borderColor: '#d9ddd8' }}>
-        <h2 className="text-base font-semibold mb-5" style={{ color: '#102a43' }}>
+           style={{ borderColor: 'var(--color-border)' }}>
+        <h2 className="text-base font-semibold mb-5" style={{ color: 'var(--color-text)' }}>
           New Lawyer Account
         </h2>
-        <div className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={event => {
+            event.preventDefault()
+            createMutation.mutate({ name, email })
+          }}
+        >
           {/* Firm name input — the human-readable name for the law firm */}
           <div>
-            <label className="block text-sm font-semibold mb-1.5" style={{ color: '#102a43' }}>
+            <label htmlFor="lawyer-firm-name" className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--color-text)' }}>
               Firm name
             </label>
             <input
+              id="lawyer-firm-name"
               placeholder="e.g. Chambers & Partners"
+              required
               value={name}
               onChange={e => setName(e.target.value)}
               className={inputCls}
@@ -149,12 +161,14 @@ export default function AdminPage() {
           </div>
           {/* Lawyer email input — used as the login username for this account */}
           <div>
-            <label className="block text-sm font-semibold mb-1.5" style={{ color: '#102a43' }}>
+            <label htmlFor="lawyer-email" className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--color-text)' }}>
               Lawyer email
             </label>
             <input
+              id="lawyer-email"
               type="email"
               placeholder="lawyer@firm.com"
+              required
               value={email}
               onChange={e => setEmail(e.target.value)}
               className={inputCls}
@@ -166,38 +180,39 @@ export default function AdminPage() {
           {/* Error banner shown when the create mutation returns an error */}
           {error && (
             <div className="rounded-xl px-4 py-3 text-sm font-semibold"
-                 style={{ backgroundColor: '#f4e9ea', color: '#8c3b45' }}>
+                 role="alert"
+                 style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
               {error}
             </div>
           )}
           {/* Submit button — disabled if either field is empty or a request is in flight */}
           <button
-            onClick={() => createMutation.mutate({ name, email })}
+            type="submit"
             disabled={!name || !email || createMutation.isPending}
             className="w-full rounded-xl py-3.5 text-sm font-bold text-white disabled:opacity-50 transition-colors"
-            style={{ backgroundColor: '#386641' }}
-            onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#2e5636'}
-            onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#386641'}
+            style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-accent-foreground)' }}
+            onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-accent)'}
+            onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-accent)'}
           >
             {createMutation.isPending ? 'Creating…' : 'Create Lawyer Account'}
           </button>
-        </div>
+        </form>
 
         {/* One-time credential banner — only shown immediately after a successful create */}
         {/* The admin must copy these credentials now; they will not be shown again */}
         {created && (
-          <div className="mt-4 rounded-xl p-4 border"
-               style={{ backgroundColor: '#fff2d8', borderColor: '#e8c97a' }}>
-            <p className="text-xs font-bold mb-2" style={{ color: '#885b12' }}>
+          <div className="mt-4 rounded-xl p-4 border" role="status"
+               style={{ backgroundColor: 'var(--color-selected)', borderColor: 'var(--color-border)' }}>
+            <p className="text-xs font-bold mb-2" style={{ color: 'var(--color-accent)' }}>
               Share these credentials once — they will not be shown again.
             </p>
-            <p className="text-sm" style={{ color: '#102a43' }}>
+            <p className="text-sm" style={{ color: 'var(--color-text)' }}>
               Email: <span className="font-semibold">{created.user.email}</span>
             </p>
-            <p className="text-sm font-mono mt-1" style={{ color: '#102a43' }}>
+            <p className="text-sm font-mono mt-1" style={{ color: 'var(--color-text)' }}>
               Password: {created.initial_password}
             </p>
-            <p className="text-xs mt-2 font-mono" style={{ color: '#667085' }}>
+            <p className="text-xs mt-2 font-mono" style={{ color: 'var(--color-muted)' }}>
               Firm ID: {created.firm_id}
             </p>
           </div>
@@ -206,11 +221,25 @@ export default function AdminPage() {
 
       {/* Lawyers table */}
       {/* Show an empty state illustration when no lawyers exist yet */}
-      {lawyers.length === 0 ? (
+      {lawyersError && (
+        <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--color-danger)' }}>
+          Lawyer accounts could not be loaded. Try refreshing the page.
+        </p>
+      )}
+      {(suspendMutation.isError || reactivateMutation.isError) && (
+        <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--color-danger)' }}>
+          The account status could not be changed. Refresh the page and try again.
+        </p>
+      )}
+      {lawyersLoading && lawyers.length === 0 ? (
+        <p role="status" className="py-8 text-center" style={{ color: 'var(--color-muted)' }}>
+          Loading lawyer accounts…
+        </p>
+      ) : lawyers.length === 0 && !lawyersError ? (
         <div className="rounded-2xl border border-dashed bg-white p-14 text-center"
-             style={{ borderColor: '#cfd6d1' }}>
+             style={{ borderColor: 'var(--color-border)' }}>
           <div className="mx-auto h-14 w-14 rounded-full flex items-center justify-center mb-5"
-               style={{ backgroundColor: '#e2eee4', color: '#386641' }}>
+               style={{ backgroundColor: 'var(--color-selected)', color: 'var(--color-accent)' }}>
             {/* Scales icon in a green circle for the empty state illustration */}
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -218,24 +247,24 @@ export default function AdminPage() {
               <path d="M3 20h18"/>
             </svg>
           </div>
-          <h3 className="text-lg font-semibold" style={{ color: '#102a43' }}>
+          <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
             No lawyers yet
           </h3>
-          <p className="mt-2 text-sm leading-6" style={{ color: '#667085' }}>
+          <p className="mt-2 text-sm leading-6" style={{ color: 'var(--color-muted)' }}>
             Create a Lawyer account to set up a firm workspace in LexBase.
           </p>
         </div>
       ) : (
         // Data table listing every lawyer with their status and action buttons
         <div className="rounded-2xl border bg-white overflow-hidden"
-             style={{ borderColor: '#d9ddd8' }}>
+             style={{ borderColor: 'var(--color-border)' }}>
           <table className="w-full text-sm">
             {/* Table header row with column labels */}
-            <thead style={{ backgroundColor: '#f7f8f5', borderBottom: '1px solid #d9ddd8' }}>
+            <thead style={{ backgroundColor: 'var(--color-sidebar)', borderBottom: '1px solid var(--color-border)' }}>
               <tr>
                 {['Lawyer', 'Firm ID', 'Status', ''].map(h => (
                   <th key={h} className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-[.12em]"
-                      style={{ color: '#667085' }}>{h}</th>
+                      style={{ color: 'var(--color-muted)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -243,29 +272,29 @@ export default function AdminPage() {
               {/* One row per lawyer — hover effect highlights the row */}
               {lawyers.map((l, i) => (
                 <tr key={l.id}
-                    style={{ borderTop: i > 0 ? '1px solid #f0f2f0' : undefined }}
-                    onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#fafbf9'}
+                    style={{ borderTop: i > 0 ? '1px solid var(--color-border)' : undefined }}
+                    onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-sidebar)'}
                     onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = ''}>
                   {/* Avatar initials + email address in the first column */}
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-3">
                       <div className="h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
-                           style={{ backgroundColor: '#e2eee4', color: '#386641' }}>
+                           style={{ backgroundColor: 'var(--color-selected)', color: 'var(--color-accent)' }}>
                         {l.email.slice(0, 2).toUpperCase()}
                       </div>
-                      <span className="font-medium" style={{ color: '#102a43' }}>{l.email}</span>
+                      <span className="font-medium" style={{ color: 'var(--color-text)' }}>{l.email}</span>
                     </div>
                   </td>
                   {/* Firm ID displayed in monospace font, dash if null */}
-                  <td className="px-5 py-4 font-mono text-xs" style={{ color: '#aab4ad' }}>
+                  <td className="px-5 py-4 font-mono text-xs" style={{ color: 'var(--color-muted)' }}>
                     {l.firm_id ?? '—'}
                   </td>
                   {/* Green "Active" or red "Suspended" pill badge */}
                   <td className="px-5 py-4">
-                    <span className="rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
+                    <span className="status-pill rounded-full px-2 py-0.5 text-[11px] font-medium"
                           style={l.is_active
-                            ? { backgroundColor: '#e2eee4', color: '#386641' }
-                            : { backgroundColor: '#f4e9ea', color: '#8c3b45' }}>
+                            ? { color: 'var(--color-accent)' }
+                            : { color: 'var(--color-danger)' }}>
                       {l.is_active ? 'Active' : 'Suspended'}
                     </span>
                   </td>
@@ -279,9 +308,9 @@ export default function AdminPage() {
                           suspendMutation.mutate(l.id)
                         }}
                         className="text-xs font-semibold transition-colors"
-                        style={{ color: '#aab4ad' }}
-                        onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = '#8c3b45'}
-                        onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = '#aab4ad'}
+                        style={{ color: 'var(--color-muted)' }}
+                        onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = 'var(--color-danger)'}
+                        onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = 'var(--color-muted)'}
                       >
                         Suspend
                       </button>
@@ -293,9 +322,9 @@ export default function AdminPage() {
                           reactivateMutation.mutate(l.id)
                         }}
                         className="text-xs font-semibold transition-colors"
-                        style={{ color: '#386641' }}
-                        onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = '#234f2c'}
-                        onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = '#386641'}
+                        style={{ color: 'var(--color-accent)' }}
+                        onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = 'var(--color-accent)'}
+                        onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = 'var(--color-accent)'}
                       >
                         Reactivate
                       </button>

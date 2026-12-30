@@ -52,7 +52,7 @@ Document ingestion runs inside `fastapi.BackgroundTasks`. The task runs in the s
 uvicorn worker process and shares its memory. If the process restarts mid-ingestion,
 the task is lost and the document stays in `processing` state with no automatic retry.
 
-**Why acceptable for MVP:** The training programme scope is 10 documents per firm with
+**Why acceptable for MVP:** The training programme scope is 1,000 documents per firm with
 one firm in the demo. Task loss is recoverable by re-uploading.
 
 **Production fix:** Celery with a Redis broker. Tasks are durable (persisted in Redis),
@@ -61,7 +61,7 @@ be scaled independently of the API.
 
 ---
 
-### 2. Local disk storage → S3-compatible object store at scale
+### 2. Local disk storage and backups
 
 PDF files are written to `uploads/` on the server's local filesystem. The stored
 filename is a server-generated UUID to prevent path traversal. The original filename
@@ -69,7 +69,7 @@ is stored only in the database and is never used on disk.
 
 **Why acceptable for MVP:** Single-server deployment; no horizontal scaling.
 
-**Production fix:** S3 or MinIO via `backend/services/document_storage.py`, which is now wired into `ingestion_service.py` and `api/documents.py` using firm-scoped keys (`<firm_id>/<uuid>.pdf`) and the AWS SDK default credential chain. Also see `backend/services/agent_boundaries.py` for the server-side tool/budget boundary designed for future LangChain/LangGraph/Deep Agents workflows.
+**Operational requirement:** Keep the upload directory private and persistent, and include it in tested backups. The application stores files locally using firm-scoped keys (`<firm_id>/<uuid>.pdf`). Also see `backend/services/agent_boundaries.py` for the server-side tool/budget boundary designed for future LangChain/LangGraph/Deep Agents workflows.
 
 ---
 
@@ -78,7 +78,7 @@ is stored only in the database and is never used on disk.
 All reads and writes share one Postgres container. Vector similarity search (`<=>`)
 with HNSW is CPU-intensive under concurrent load and competes with write transactions.
 
-**Why acceptable for MVP:** One firm, ten documents, tens of thousands of chunks.
+**Why acceptable for MVP:** One firm, up to 1,000 documents, and tens of thousands of chunks.
 HNSW on this volume completes in single-digit milliseconds.
 
 **Production fix:** Add a read replica and route all `SELECT` statements from
@@ -94,7 +94,7 @@ insertions into HNSW are slower and produce slightly lower-quality approximate n
 neighbour graphs than a batch build. The difference is negligible at thousands of
 chunks; it compounds at millions.
 
-**Why acceptable for MVP:** The per-firm document limit (10 docs, 800 pages max,
+**Why acceptable for MVP:** The per-firm document limit (1,000 docs, 800 pages max,
 ~400-token chunks) produces at most ~8,000 chunks per firm. HNSW quality at this
 scale is indistinguishable from a full rebuild.
 
@@ -215,7 +215,7 @@ as hallucinated questions.
 ## Five decisions I would revisit at real scale
 
 1. **FastAPI BackgroundTasks → Celery + Redis** — task durability and retry
-2. **Local disk storage → S3-compatible object store** — multi-instance support
+2. **Local disk storage** ? persistence, backups, and single-instance operation
 3. **Single PostgreSQL instance → read replica** — read/write separation under load
 4. **HNSW incremental inserts → periodic rebuild** — recall quality at millions of chunks
 5. **stdout logging → OpenTelemetry + structured JSON** — production observability

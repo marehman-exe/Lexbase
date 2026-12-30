@@ -23,6 +23,20 @@ interface DocumentOut {
   created_at:        string   // ISO-8601 from backend
 }
 
+interface BulkUploadItem {
+  filename: string
+  status: 'accepted' | 'duplicate' | 'rejected'
+  document_id: string | null
+  detail: string | null
+}
+
+interface BulkUploadResponse {
+  results: BulkUploadItem[]
+  uploaded: number
+  duplicates: number
+  rejected: number
+}
+
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 // Converts a raw byte count into a human-readable size string (B / KB / MB)
@@ -54,19 +68,19 @@ function downloadPdf(docId: string, filename: string) {
 // ── sub-components ────────────────────────────────────────────────────────────
 
 // Maps each document status to background colour, text colour, and display label
-const STATUS_STYLE: Record<string, { bg: string; color: string; label: string }> = {
-  ready:      { bg: '#e2eee4', color: '#386641', label: 'Ready'      },
-  processing: { bg: '#fff2d8', color: '#885b12', label: 'Processing' },
-  pending:    { bg: '#e8edf1', color: '#274c77', label: 'Pending'    },
-  failed:     { bg: '#f4e9ea', color: '#8c3b45', label: 'Failed'     },
+const STATUS_STYLE: Record<string, { color: string; label: string }> = {
+  ready:      { color: 'var(--color-accent)', label: 'Ready'      },
+  processing: { color: 'var(--color-muted)', label: 'Processing' },
+  pending:    { color: 'var(--color-muted)', label: 'Pending'    },
+  failed:     { color: 'var(--color-danger)', label: 'Failed'     },
 }
 
 // Small coloured pill that shows the processing status of a single document
 function DocStatusBadge({ status }: { status: string }) {
   const s = STATUS_STYLE[status] ?? STATUS_STYLE.pending
   return (
-    <span className="rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
-          style={{ backgroundColor: s.bg, color: s.color }}>
+    <span className="status-pill rounded-full px-2 py-0.5 text-[11px] font-medium"
+          style={{ color: s.color }}>
       {s.label}
     </span>
   )
@@ -81,11 +95,12 @@ function TabBtn({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors focus:outline-none"
       style={
         active
-          ? { backgroundColor: '#102a43', color: '#ffffff' }
-          : { backgroundColor: 'transparent', color: '#667085' }
+          ? { backgroundColor: 'var(--color-strong)', color: 'var(--color-text-inverse)' }
+          : { backgroundColor: 'transparent', color: 'var(--color-muted)' }
       }
     >
       {label}
@@ -95,8 +110,8 @@ function TabBtn({
           className="rounded-full px-2 py-0.5 text-[11px] font-bold"
           style={
             active
-              ? { backgroundColor: 'rgba(255,255,255,.18)', color: '#ffffff' }
-              : { backgroundColor: '#e2eee4', color: '#386641' }
+              ? { backgroundColor: 'rgba(255,255,255,.18)', color: 'var(--color-text-inverse)' }
+              : { backgroundColor: 'var(--color-selected)', color: 'var(--color-accent)' }
           }
         >
           {count}
@@ -113,8 +128,8 @@ function ActionBtn({
 }: { label: string; danger?: boolean; onClick: () => void; disabled?: boolean }) {
   // Local hover state drives the colour change because inline styles cannot use :hover
   const [hover, setHover] = useState(false)
-  const base  = danger ? '#8c3b45' : '#aab4ad'
-  const hov   = danger ? '#c0485a' : '#667085'
+  const base  = danger ? 'var(--color-danger)' : 'var(--color-muted)'
+  const hov   = danger ? 'var(--color-danger)' : 'var(--color-text)'
   return (
     <button
       type="button"
@@ -139,13 +154,13 @@ function CoverageRing({ pct }: { pct: number }) {
   return (
     <svg width="88" height="88" viewBox="0 0 88 88" className="shrink-0">
       {/* Grey track circle drawn behind the filled arc */}
-      <circle cx="44" cy="44" r={r} fill="none" stroke="#e2eee4" strokeWidth="8" />
+      <circle cx="44" cy="44" r={r} fill="none" stroke="var(--color-selected)" strokeWidth="8" />
       {/* Green filled arc rotated so that it starts at the top */}
-      <circle cx="44" cy="44" r={r} fill="none" stroke="#386641" strokeWidth="8"
+      <circle cx="44" cy="44" r={r} fill="none" stroke="var(--color-accent)" strokeWidth="8"
               strokeLinecap="round" strokeDasharray={c} strokeDashoffset={off}
               transform="rotate(-90 44 44)" />
       {/* Percentage label centred inside the ring */}
-      <text x="44" y="49" textAnchor="middle" fontSize="15" fontWeight="700" fill="#102a43">
+      <text x="44" y="49" textAnchor="middle" fontSize="15" fontWeight="700" fill="var(--color-text)">
         {pct}%
       </text>
     </svg>
@@ -174,15 +189,25 @@ export default function DocumentsPage() {
   const [tab,          setTab]          = useState<Tab>('library')
   // Error message surfaced when a file upload fails
   const [uploadError,  setUploadError]  = useState('')
+  // Result summary and per-file details from the last batch upload
+  const [uploadMessage, setUploadMessage] = useState('')
+  const [uploadResults, setUploadResults] = useState<BulkUploadItem[]>([])
   // True while a file upload request is in flight
   const [uploading,    setUploading]    = useState(false)
+  // Error message shown when the server cannot confirm a document deletion
+  const [deleteError, setDeleteError] = useState('')
   // Direction used to sort the document list by upload date
   const [sortDir,      setSortDir]      = useState<SortDir>('desc')
   // Set of document IDs that the user has ticked for bulk operations
   const [selected,     setSelected]     = useState<Set<string>>(new Set())
 
   // Fetch the list of all documents in the firm's knowledge base from the server
-  const { data: docs = [], refetch } = useQuery<DocumentOut[]>({
+  const {
+    data: docs = [],
+    refetch,
+    isLoading: documentsLoading,
+    isError: documentsError,
+  } = useQuery<DocumentOut[]>({
     queryKey: ['documents'],
     queryFn:  () => api.get('/documents').then(r => r.data),
   })
@@ -201,22 +226,47 @@ export default function DocumentsPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/documents/${id}`),
     // Refresh the documents list automatically after a successful deletion
-    onSuccess:  () => qc.invalidateQueries({ queryKey: ['documents'] }),
+    onSuccess:  (_, deletedId) => {
+      setDeleteError('')
+      setSelected(previous => {
+        const next = new Set(previous)
+        next.delete(deletedId)
+        return next
+      })
+      qc.invalidateQueries({ queryKey: ['documents'] })
+    },
+    onError: (err: unknown) => {
+      const e = err as { response?: { data?: { detail?: string } } }
+      setDeleteError(e.response?.data?.detail ?? 'Could not confirm document deletion. Refresh the list and try again.')
+    },
   })
 
-  // Handles file selection from the hidden input — uploads the chosen PDF to the backend
+  // Uploads all selected PDFs together and reports per-file results.
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const files = Array.from(e.target.files ?? [])
+    if (!files.length) return
     setUploadError('')
+    setUploadMessage('')
+    setUploadResults([])
+    if (files.length > 1000) {
+      setUploadError('Select no more than 1,000 PDF files at once.')
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
     setUploading(true)
     try {
-      // Wrap the file in a FormData object as the backend expects multipart/form-data
       const form = new FormData()
-      form.append('file', file)
-      await api.post('/documents', form, { headers: { 'Content-Type': 'multipart/form-data' } })
-      // Invalidate the documents cache so the new document appears in the list immediately
-      qc.invalidateQueries({ queryKey: ['documents'] })
+      files.forEach(file => form.append('files', file))
+      const { data } = await api.post<BulkUploadResponse>(
+        '/documents/bulk',
+        form,
+        { headers: { 'Content-Type': 'multipart/form-data' } },
+      )
+      setUploadMessage(
+        `Uploaded ${data.uploaded}; skipped ${data.duplicates} duplicate(s); rejected ${data.rejected}.`,
+      )
+      setUploadResults(data.results)
+      if (data.uploaded > 0) qc.invalidateQueries({ queryKey: ['documents'] })
     } catch (err: unknown) {
       const e = err as { response?: { data?: { detail?: string } } }
       setUploadError(e.response?.data?.detail ?? 'Upload failed')
@@ -230,16 +280,20 @@ export default function DocumentsPage() {
   // Asks for confirmation then deletes every document in the provided ID array
   async function handleDeleteSelected(ids: string[]) {
     if (!window.confirm(`Delete ${ids.length} document(s) and all their passages?`)) return
-    for (const id of ids) await deleteMutation.mutateAsync(id)
-    // Clear the selection set once all deletions have completed
-    setSelected(new Set())
+    const results = await Promise.allSettled(ids.map(id => deleteMutation.mutateAsync(id)))
+    const failedIds = ids.filter((_, index) => results[index].status === 'rejected')
+    setSelected(new Set(failedIds))
+    if (failedIds.length) {
+      setDeleteError(`Could not confirm deletion for ${failedIds.length} document(s). Refresh the list to check their status.`)
+    }
   }
 
   // Toggles the checked state of a single document row in the selection set
   function toggleSelect(id: string) {
     setSelected(prev => {
       const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }
@@ -277,58 +331,90 @@ export default function DocumentsPage() {
       {/* Title row with the upload button on the right for lawyer users */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-semibold" style={{ color: '#102a43' }}>
+          <h1 className="text-2xl font-semibold" style={{ color: 'var(--color-text)' }}>
             Documents
           </h1>
-          <p className="mt-2 leading-relaxed" style={{ color: '#667085' }}>
+          <p className="mt-2 leading-relaxed" style={{ color: 'var(--color-muted)' }}>
             Legal documents available in your firm's knowledge base.
           </p>
         </div>
         {/* Upload button and hidden file input — only visible to lawyers */}
         {isLawyer && (
           <div className="shrink-0 flex flex-col items-end gap-1">
-            {/* Hidden file input accepts only PDF files */}
-            <input ref={fileRef} type="file" accept=".pdf" className="hidden" onChange={handleUpload} />
+            {/* Hidden file input accepts a batch of PDF files */}
+            <input ref={fileRef} type="file" accept=".pdf" multiple className="hidden" onChange={handleUpload} />
             <button
               onClick={() => fileRef.current?.click()}
-              disabled={uploading}
+              disabled={uploading || docs.length >= 1000}
               className="rounded-xl px-5 py-3 text-sm font-bold text-white disabled:opacity-50 transition-colors"
-              style={{ backgroundColor: '#102a43' }}
-              onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#183c5e'}
-              onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#102a43'}
+              style={{ backgroundColor: 'var(--color-strong)' }}
+              onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-strong)'}
+              onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-strong)'}
             >
-              {uploading ? 'Uploading…' : '+ Upload Document'}
+              {uploading ? 'Uploading…' : '+ Upload Documents'}
             </button>
-            {/* Inline error shown directly beneath the upload button on failure */}
+            <p className="text-xs" style={{ color: 'var(--color-muted)' }}>
+              Select up to 1,000 PDFs at once; 25 MB maximum per file.
+            </p>
             {uploadError && (
-              <p className="text-xs" style={{ color: '#8c3b45' }}>{uploadError}</p>
+              <p role="alert" className="text-xs" style={{ color: 'var(--color-danger)' }}>{uploadError}</p>
+            )}
+            {uploadMessage && (
+              <div className="max-w-xl text-right text-xs" style={{ color: 'var(--color-muted)' }}>
+                <p role="status">{uploadMessage}</p>
+                {uploadResults.some(result => result.status !== 'accepted') && (
+                  <details className="mt-1 text-left">
+                    <summary className="cursor-pointer">View skipped or rejected files</summary>
+                    <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                      {uploadResults
+                        .filter(result => result.status !== 'accepted')
+                        .map((result, index) => (
+                          <li key={`${result.filename}-${index}`}>
+                            {result.filename}: {result.detail ?? result.status}
+                          </li>
+                        ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
             )}
           </div>
         )}
       </header>
+      {documentsError && (
+        <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--color-danger)' }}>
+          Documents could not be loaded. Try refreshing the page.
+        </p>
+      )}
+      {deleteError && (
+        <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--color-danger)' }}>
+          {deleteError}
+        </p>
+      )}
 
       {/* ── KPI row ── */}
       {/* Four metric cards: total documents, total pages, passages, and firm limit */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
         {[
-          { label: 'Total Documents', value: docs.length,                 sub: `${ready} indexed`   },
-          { label: 'Total Pages',     value: totalPages.toLocaleString(), sub: 'across all docs'    },
-          { label: 'Passages',        value: totalChunks.toLocaleString(),sub: 'searchable chunks'  },
-          { label: 'Limit',           value: `${docs.length} / 10`,       sub: 'documents per firm' },
+          { label: 'Total Documents', value: documentsLoading && docs.length === 0 ? '—' : docs.length, sub: `${ready} indexed` },
+          { label: 'Total Pages', value: documentsLoading && docs.length === 0 ? '—' : totalPages.toLocaleString(), sub: 'across all docs' },
+          { label: 'Passages', value: documentsLoading && docs.length === 0 ? '—' : totalChunks.toLocaleString(), sub: 'searchable chunks' },
+          { label: 'Limit', value: documentsLoading && docs.length === 0 ? '—' : `${docs.length} / 1,000`, sub: 'documents per firm' },
         ].map(kpi => (
           <div key={kpi.label} className="rounded-2xl border bg-white p-5"
-               style={{ borderColor: '#d9ddd8' }}>
-            <p className="text-xs font-medium mb-2" style={{ color: '#667085' }}>{kpi.label}</p>
-            <p className="text-2xl font-bold" style={{ color: '#102a43' }}>{kpi.value}</p>
-            <p className="text-xs mt-1" style={{ color: '#aab4ad' }}>{kpi.sub}</p>
+               style={{ borderColor: 'var(--color-border)' }}>
+            <p className="text-xs font-medium mb-2" style={{ color: 'var(--color-muted)' }}>{kpi.label}</p>
+            <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>{kpi.value}</p>
+            <p className="text-xs mt-1" style={{ color: 'var(--color-muted)' }}>{kpi.sub}</p>
           </div>
         ))}
       </div>
 
       {/* ── Tab bar ── */}
       {/* Pill-shaped tab switcher toggling between the Library and Index Status views */}
-      <div className="flex items-center gap-1 mb-5 rounded-2xl border bg-white p-1.5 w-fit"
-           style={{ borderColor: '#d9ddd8' }}>
+      <div role="group" aria-label="Document views"
+           className="flex items-center gap-1 mb-5 rounded-2xl border bg-white p-1.5 w-fit"
+           style={{ borderColor: 'var(--color-border)' }}>
         <TabBtn active={tab === 'library'} label="Library"      count={docs.length} onClick={() => setTab('library')} />
         <TabBtn active={tab === 'index'}   label="Index Status" count={ready}       onClick={() => setTab('index')}   />
       </div>
@@ -337,8 +423,8 @@ export default function DocumentsPage() {
       {/* Appears above the table when one or more rows are selected by a lawyer */}
       {selectionActive && isLawyer && (
         <div className="flex items-center gap-4 mb-4 rounded-xl border px-4 py-3"
-             style={{ backgroundColor: '#fff2d8', borderColor: '#e8c8a0' }}>
-          <span className="text-sm font-semibold" style={{ color: '#885b12' }}>
+             style={{ backgroundColor: 'var(--color-selected)', borderColor: 'var(--color-border)' }}>
+          <span className="text-sm font-semibold" style={{ color: 'var(--color-accent)' }}>
             {selected.size} selected
           </span>
           {/* Delete all selected documents at once with a single confirmation prompt */}
@@ -358,12 +444,16 @@ export default function DocumentsPage() {
       {/* ═══════════════════ LIBRARY TAB ═══════════════════ */}
       {/* Shows the document library table, or an empty-state prompt if no docs exist */}
       {tab === 'library' && (
-        docs.length === 0 ? (
+        documentsLoading && docs.length === 0 ? (
+          <p role="status" className="py-8 text-center" style={{ color: 'var(--color-muted)' }}>
+            Loading documents…
+          </p>
+        ) : docs.length === 0 && !documentsError ? (
           // Empty state card shown when no documents have been uploaded yet
           <div className="rounded-2xl border border-dashed bg-white p-14 text-center"
-               style={{ borderColor: '#cfd6d1' }}>
+               style={{ borderColor: 'var(--color-border)' }}>
             <div className="mx-auto h-14 w-14 rounded-full flex items-center justify-center mb-5"
-                 style={{ backgroundColor: '#e2eee4', color: '#386641' }}>
+                 style={{ backgroundColor: 'var(--color-selected)', color: 'var(--color-accent)' }}>
               {/* Document file SVG icon in the centre of the empty state */}
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -371,8 +461,8 @@ export default function DocumentsPage() {
                 <polyline points="14 2 14 8 20 8"/>
               </svg>
             </div>
-            <h3 className="text-lg font-semibold" style={{ color: '#102a43' }}>No documents yet</h3>
-            <p className="mt-2 max-w-md mx-auto text-sm leading-6" style={{ color: '#667085' }}>
+            <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>No documents yet</h3>
+            <p className="mt-2 max-w-md mx-auto text-sm leading-6" style={{ color: 'var(--color-muted)' }}>
               Upload legal documents to begin building your knowledge base.
             </p>
             {/* First-upload shortcut button only visible to lawyers */}
@@ -380,7 +470,7 @@ export default function DocumentsPage() {
               <button
                 onClick={() => fileRef.current?.click()}
                 className="mt-6 rounded-xl px-5 py-3 text-sm font-bold text-white"
-                style={{ backgroundColor: '#386641' }}
+                style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-accent-foreground)' }}
               >
                 Upload your first document
               </button>
@@ -389,10 +479,10 @@ export default function DocumentsPage() {
         ) : (
           // Main library table listing all uploaded documents with their metadata
           <div className="rounded-2xl border bg-white overflow-hidden"
-               style={{ borderColor: '#d9ddd8' }}>
+               style={{ borderColor: 'var(--color-border)' }}>
             <table className="w-full text-sm">
               {/* Table header row with sortable Uploaded column */}
-              <thead style={{ backgroundColor: '#f7f8f5', borderBottom: '1px solid #d9ddd8' }}>
+              <thead style={{ backgroundColor: 'var(--color-sidebar)', borderBottom: '1px solid var(--color-border)' }}>
                 <tr>
                   {/* Select-all checkbox column — only rendered for lawyers */}
                   {isLawyer && (
@@ -410,13 +500,13 @@ export default function DocumentsPage() {
                   {['Document', 'Pages', 'Passages', 'Size', 'Status'].map(h => (
                     <th key={h}
                         className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-[.12em]"
-                        style={{ color: '#667085' }}>
+                        style={{ color: 'var(--color-muted)' }}>
                       {h}
                     </th>
                   ))}
                   {/* Clickable Uploaded header toggles sort direction between asc and desc */}
                   <th className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-[.12em]"
-                      style={{ color: '#667085' }}>
+                      style={{ color: 'var(--color-muted)' }}>
                     <button
                       type="button"
                       onClick={() => setSortDir(d => d === 'desc' ? 'asc' : 'desc')}
@@ -425,7 +515,7 @@ export default function DocumentsPage() {
                     >
                       Uploaded
                       {/* Gold arrow indicator showing the current sort direction */}
-                      <span style={{ color: '#c58b2a' }}>{sortDir === 'desc' ? '↓' : '↑'}</span>
+                      <span style={{ color: 'var(--color-accent)' }}>{sortDir === 'desc' ? '↓' : '↑'}</span>
                     </button>
                   </th>
                   {/* Header cell for the View / Download / Delete actions column */}
@@ -436,8 +526,8 @@ export default function DocumentsPage() {
                 {/* One table row per document, highlighted on hover for readability */}
                 {sortedDocs.map((d, i) => (
                   <tr key={d.id}
-                      style={{ borderTop: i > 0 ? '1px solid #f0f2f0' : undefined }}
-                      onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#fafbf9'}
+                      style={{ borderTop: i > 0 ? '1px solid var(--color-border)' : undefined }}
+                      onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-sidebar)'}
                       onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = ''}>
                     {/* Per-row checkbox for selecting documents for bulk actions */}
                     {isLawyer && (
@@ -456,7 +546,7 @@ export default function DocumentsPage() {
                       <div className="flex items-center gap-3">
                         {/* Green square icon representing a PDF document file */}
                         <div className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0"
-                             style={{ backgroundColor: '#e2eee4', color: '#386641' }}>
+                             style={{ backgroundColor: 'var(--color-selected)', color: 'var(--color-accent)' }}>
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
                                stroke="currentColor" strokeWidth="2"
                                strokeLinecap="round" strokeLinejoin="round">
@@ -470,13 +560,13 @@ export default function DocumentsPage() {
                             type="button"
                             onClick={() => openPdfAtPage(d.id, 1)}
                             className="font-semibold text-sm text-left hover:underline focus:outline-none"
-                            style={{ color: '#102a43' }}
+                            style={{ color: 'var(--color-text)' }}
                           >
                             {d.original_filename}
                           </button>
                           {/* Error message shown below the filename when processing has failed */}
                           {d.error_message && (
-                            <p className="text-xs mt-0.5 max-w-xs truncate" style={{ color: '#8c3b45' }}>
+                            <p className="text-xs mt-0.5 max-w-xs truncate" style={{ color: 'var(--color-danger)' }}>
                               {d.error_message}
                             </p>
                           )}
@@ -484,15 +574,15 @@ export default function DocumentsPage() {
                       </div>
                     </td>
                     {/* Page count cell — shows an em-dash when the count is not yet known */}
-                    <td className="px-5 py-4 tabular-nums" style={{ color: '#667085' }}>
+                    <td className="px-5 py-4 tabular-nums" style={{ color: 'var(--color-muted)' }}>
                       {d.page_count ?? '—'}
                     </td>
                     {/* Number of searchable text passages extracted from this document */}
-                    <td className="px-5 py-4 tabular-nums" style={{ color: '#667085' }}>
+                    <td className="px-5 py-4 tabular-nums" style={{ color: 'var(--color-muted)' }}>
                       {d.chunk_count}
                     </td>
                     {/* Human-readable file size using the fmt helper function */}
-                    <td className="px-5 py-4 text-xs" style={{ color: '#aab4ad' }}>
+                    <td className="px-5 py-4 text-xs" style={{ color: 'var(--color-muted)' }}>
                       {fmt(d.size_bytes)}
                     </td>
                     {/* Coloured status pill showing ready, processing, pending, or failed */}
@@ -500,7 +590,7 @@ export default function DocumentsPage() {
                       <DocStatusBadge status={d.status} />
                     </td>
                     {/* Upload timestamp formatted as a short date and time string */}
-                    <td className="px-5 py-4 text-xs tabular-nums" style={{ color: '#667085' }}>
+                    <td className="px-5 py-4 text-xs tabular-nums" style={{ color: 'var(--color-muted)' }}>
                       {fmtTime(d.created_at)}
                     </td>
                     {/* View / Download / Delete action buttons */}
@@ -542,14 +632,14 @@ export default function DocumentsPage() {
           {/* Coverage summary card */}
           {/* Top card with the circular progress ring and a text breakdown of statuses */}
           <div className="rounded-2xl border bg-white p-6 flex flex-col sm:flex-row items-center gap-6"
-               style={{ borderColor: '#d9ddd8' }}>
+               style={{ borderColor: 'var(--color-border)' }}>
             {/* Circular SVG ring showing percentage of documents that are fully indexed */}
             <CoverageRing pct={coveragePct} />
             <div>
-              <h2 className="text-base font-semibold" style={{ color: '#102a43' }}>
+              <h2 className="text-base font-semibold" style={{ color: 'var(--color-text)' }}>
                 Index Coverage
               </h2>
-              <p className="mt-1 text-sm leading-6" style={{ color: '#667085' }}>
+              <p className="mt-1 text-sm leading-6" style={{ color: 'var(--color-muted)' }}>
                 {ready} of {docs.length} document{docs.length !== 1 ? 's' : ''} fully indexed and searchable.
                 {docs.length - ready > 0 && (
                   <> {docs.length - ready} still pending or failed.</>
@@ -563,8 +653,8 @@ export default function DocumentsPage() {
                   if (n === 0) return null
                   return (
                     <span key={key}
-                          className="rounded-full px-3 py-1 text-xs font-bold"
-                          style={{ backgroundColor: s.bg, color: s.color }}>
+                          className="status-pill rounded-full px-2 py-0.5 text-xs font-medium"
+                          style={{ color: s.color }}>
                       {n} {s.label}
                     </span>
                   )
@@ -575,18 +665,22 @@ export default function DocumentsPage() {
 
           {/* Per-document index detail table */}
           {/* Empty state when no documents exist, or a full detail table when they do */}
-          {docs.length === 0 ? (
+          {documentsLoading && docs.length === 0 ? (
+            <p role="status" className="py-8 text-center" style={{ color: 'var(--color-muted)' }}>
+              Loading index status…
+            </p>
+          ) : docs.length === 0 && !documentsError ? (
             <div className="rounded-2xl border border-dashed bg-white p-10 text-center"
-                 style={{ borderColor: '#cfd6d1' }}>
-              <p className="text-sm" style={{ color: '#667085' }}>No documents uploaded yet.</p>
+                 style={{ borderColor: 'var(--color-border)' }}>
+              <p className="text-sm" style={{ color: 'var(--color-muted)' }}>No documents uploaded yet.</p>
             </div>
           ) : (
             // Alphabetically sorted table showing status, pages, passages, and upload time
             <div className="rounded-2xl border bg-white overflow-hidden"
-                 style={{ borderColor: '#d9ddd8' }}>
+                 style={{ borderColor: 'var(--color-border)' }}>
               <table className="w-full text-sm">
                 {/* Column headers for the index detail table */}
-                <thead style={{ backgroundColor: '#f7f8f5', borderBottom: '1px solid #d9ddd8' }}>
+                <thead style={{ backgroundColor: 'var(--color-sidebar)', borderBottom: '1px solid var(--color-border)' }}>
                   <tr>
                     {/* Select-all checkbox in the index tab for bulk deletion */}
                     {isLawyer && (
@@ -604,7 +698,7 @@ export default function DocumentsPage() {
                     {['Document', 'Status', 'Pages', 'Passages', 'Uploaded'].map(h => (
                       <th key={h}
                           className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-[.12em]"
-                          style={{ color: '#667085' }}>
+                          style={{ color: 'var(--color-muted)' }}>
                         {h}
                       </th>
                     ))}
@@ -616,8 +710,8 @@ export default function DocumentsPage() {
                   {/* One row per document showing its index status and passage count */}
                   {indexDocs.map((d, i) => (
                     <tr key={d.id}
-                        style={{ borderTop: i > 0 ? '1px solid #f0f2f0' : undefined }}
-                        onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#fafbf9'}
+                        style={{ borderTop: i > 0 ? '1px solid var(--color-border)' : undefined }}
+                        onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-sidebar)'}
                         onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = ''}>
                       {/* Per-row checkbox for selecting documents for bulk deletion */}
                       {isLawyer && (
@@ -638,13 +732,13 @@ export default function DocumentsPage() {
                           type="button"
                           onClick={() => openPdfAtPage(d.id, 1)}
                           className="font-semibold text-sm text-left hover:underline focus:outline-none"
-                          style={{ color: '#102a43' }}
+                          style={{ color: 'var(--color-text)' }}
                         >
                           {d.original_filename}
                         </button>
                         {/* Processing error message shown below the filename in red */}
                         {d.error_message && (
-                          <p className="text-xs mt-0.5 max-w-xs truncate" style={{ color: '#8c3b45' }}>
+                          <p className="text-xs mt-0.5 max-w-xs truncate" style={{ color: 'var(--color-danger)' }}>
                             {d.error_message}
                           </p>
                         )}
@@ -654,15 +748,15 @@ export default function DocumentsPage() {
                         <DocStatusBadge status={d.status} />
                       </td>
                       {/* Page count — dashes when not yet determined after upload */}
-                      <td className="px-5 py-4 tabular-nums" style={{ color: '#667085' }}>
+                      <td className="px-5 py-4 tabular-nums" style={{ color: 'var(--color-muted)' }}>
                         {d.page_count ?? '—'}
                       </td>
                       {/* Passage count — dashes when no chunks have been created yet */}
-                      <td className="px-5 py-4 tabular-nums" style={{ color: '#667085' }}>
+                      <td className="px-5 py-4 tabular-nums" style={{ color: 'var(--color-muted)' }}>
                         {d.chunk_count > 0 ? d.chunk_count : '—'}
                       </td>
                       {/* Formatted upload timestamp so users know when the document was added */}
-                      <td className="px-5 py-4 text-xs tabular-nums" style={{ color: '#667085' }}>
+                      <td className="px-5 py-4 text-xs tabular-nums" style={{ color: 'var(--color-muted)' }}>
                         {fmtTime(d.created_at)}
                       </td>
                       {/* View / Download / Delete action buttons */}

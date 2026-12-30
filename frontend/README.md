@@ -1,15 +1,14 @@
 # LexBase — Frontend
 
-> Private legal knowledge assistant — React 19 client for the LexBase RAG system.  
-> Built at ILMOTECH as part of the engineering training programme.
+> React 19 client for LexBase legal document research.
 
 ---
 
 ## Overview
 
-LexBase Frontend is a single-page application (SPA) that provides a role-aware interface for law firm staff to upload legal documents, search the knowledge base using hybrid retrieval, and generate grounded AI summaries with source citations.
+LexBase Frontend is a single-page application (SPA) that provides a role-aware interface for law firm staff to upload legal documents, run persistent multi-turn research chats over hybrid retrieval, and review grounded answers with source citations.
 
-The frontend communicates exclusively with the [LexBase Backend API](https://github.com/marehman-exe/Lexbase) over HTTPS/JSON. All authentication is handled via JWT access tokens with automatic silent refresh — including seamless session restore on page reload.
+The frontend communicates with the LexBase Backend API over JSON. Authentication uses JWT access and refresh tokens; tokens are currently stored in browser local storage, so deploy only trusted frontend code and protect against cross-site scripting.
 
 ---
 
@@ -35,7 +34,7 @@ The frontend communicates exclusively with the [LexBase Backend API](https://git
 |---|---|---|---|---|
 | Login | ✅ | ✅ | ✅ | ✅ |
 | Change Password (forced on first login) | ✅ | ✅ | ✅ | ✅ |
-| Research (search + AI summarise) | ✅ | ✅ | ✅ | — |
+| Research chats (search + AI answers) | ✅ | ✅ | Passages only | — |
 | Documents (library + index status) | ✅ | ✅ | ✅ | — |
 | Team Management | ✅ | — | — | — |
 | Settings (change password) | ✅ | ✅ | ✅ | — |
@@ -52,7 +51,7 @@ The frontend communicates exclusively with the [LexBase Backend API](https://git
 | Node.js | 20.x |
 | npm | 9.x |
 
-The [LexBase Backend](https://github.com/marehman-exe/Lexbase) must be running on port `8000` before starting the frontend.
+The [LexBase Backend](../backend/README.md) must be running on port `8000` before starting the frontend.
 
 ---
 
@@ -61,8 +60,8 @@ The [LexBase Backend](https://github.com/marehman-exe/Lexbase) must be running o
 ### 1 — Clone the repository
 
 ```bash
-git clone https://github.com/marehman-exe/Lexbase.git
-cd LAWYER-RAG-SYSTEM-FE
+git clone https://github.com/<owner>/<repository>.git
+cd <repository>/frontend
 ```
 
 ### 2 — Install dependencies
@@ -114,6 +113,7 @@ src/
 │   ├── AppHeader.tsx          # Top navigation bar
 │   ├── ProtectedRoute.tsx     # Auth guard — shows spinner while session restores
 │   ├── Sidebar.tsx            # Role-filtered navigation sidebar
+│   ├── ChatSearchDialog.tsx   # Search private chat messages and jump to matches
 │   ├── StatusBadge.tsx        # Document processing status pill
 │   ├── EmptyState.tsx         # Reusable empty-state illustration
 │   ├── KpiCard.tsx            # Summary stat card
@@ -130,6 +130,7 @@ src/
 │   │                          # Index Status tab (coverage ring, passage counts)
 │   ├── LoginPage.tsx          # Email + password login form
 │   ├── ResearchPage.tsx       # Hybrid search, passage cards, AI summarise
+│   ├── MultiTurnResearchPage.tsx # Persistent multi-turn chat and cited passages
 │   ├── SettingsPage.tsx       # Change password form
 │   └── TeamPage.tsx           # Lawyer: create/deactivate associates + paralegals
 ├── types/
@@ -211,7 +212,7 @@ On any API 401 (token expired mid-session):
 npm run build
 ```
 
-Output is written to `dist/`. Serve with any static file host (Nginx, Vercel, Netlify, S3 + CloudFront).
+Output is written to `dist/`. For the supported local setup, run the frontend with Docker Compose or Vite as described in the repository README.
 
 **Nginx config example:**
 
@@ -235,10 +236,4 @@ server {
 
 | Repository | Description |
 |---|---|
-| [LAWYER-RAG-SYSTEM-BE](https://github.com/marehman-exe/Lexbase) | FastAPI backend: ingestion, embeddings, hybrid search, LLM generation |
-
----
-
-## Licence
-
-Internal use only — ILMOTECH Engineering Training Programme.
+| [Backend guide](../backend/README.md) | FastAPI ingestion, embeddings, hybrid search, and LLM generation |

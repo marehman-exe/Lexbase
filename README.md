@@ -9,7 +9,6 @@ Search your firm's PDFs by meaning, not just keywords — with page-level citati
   <img src="https://img.shields.io/badge/FastAPI-0.111-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI"/>
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16%20+%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
-  <img src="https://img.shields.io/badge/Licence-MIT-22c55e?style=flat-square" alt="MIT Licence"/>
 </p>
 
 ---
@@ -18,24 +17,28 @@ Search your firm's PDFs by meaning, not just keywords — with page-level citati
 
 > **[https://lexbase-seven.vercel.app](https://lexbase-seven.vercel.app)**
 
-The demo is the public welcome page. To run the full application — search, upload, and AI summaries — deploy the backend yourself using the [deployment guide](README-DEPLOY.md) or the Quick Start below.
+The demo is the public welcome page only; it has no shared user accounts or documents. Deploy your own backend and database to use research, uploads, and AI answers using the [deployment guide](README-DEPLOY.md) or the Quick Start below.
 
 ---
 
 ## What it does
 
-LexBase lets a law firm upload PDF documents and query them in plain English. The system finds the most relevant passages through hybrid search, and optionally generates a short answer built only from those passages — with numbered citations back to the source page.
+LexBase lets a law firm upload PDF documents and search them in plain English. Hybrid search retrieves relevant passages with page citations. Lawyers and Associates can request an AI answer based on those passages; verify every answer against its sources.
 
 | Capability | Detail |
 |---|---|
 | **Hybrid search** | Vector cosine similarity + BM25 full-text, fused via Reciprocal Rank Fusion |
+| **Bulk PDF upload** | Upload up to 1,000 PDFs per request; the firm-wide document cap is configurable |
 | **Page-level citations** | Every result shows the document name and page number |
-| **Grounded AI summaries** | Answer built only from retrieved passages — no hallucinated claims |
-| **Multi-tenant isolation** | Each firm's documents are completely separate — enforced at the SQL layer |
+| **Cited AI answers** | Answers use retrieved passages and numbered citations; generated answers can still be wrong and must be checked against their sources |
+| **Firm and user scoping** | Protected APIs scope documents to firm members and research chats to their owner |
 | **Local embeddings** | Documents are embedded on your own server — no text sent to third parties during indexing |
 | **Pluggable LLM** | Switch between Groq, OpenRouter, and Ollama from the UI or from `.env` |
 | **Role-based access** | Lawyer · Associate · Paralegal — each with different permissions |
-| **Research history** | Sessions saved for 7 days — query, results, and summary survive page refreshes |
+| **Persistent research chats** | Follow-ups retrieve passages again from documents; messages and citations are saved until the chat is deleted |
+| **Branching and document scope** | Branch from a response or passage, or limit retrieval to one ready document |
+| **Chat management** | Rename, pin, duplicate, sort, export, and delete chats |
+| **Duplicate detection** | Re-uploads with matching extracted text are detected even when filenames differ |
 
 ---
 
@@ -55,7 +58,8 @@ FastAPI  (Python 3.12 · uvicorn)
     ├── /search          Hybrid vector + keyword search (RRF fusion)
     ├── /generate        LLM-grounded answer with [N] citations
     ├── /suggestions     Document-aware query chips (TF-IDF)
-    └── /chat-history    Persist & retrieve last 7 days of research sessions
+    ├── /research/chats  Persistent multi-turn chats, branching, scoped retrieval, and exports
+    └── /chat-history    Legacy research history endpoints
          │
          ├── PostgreSQL 16 + pgvector
          │     ├── firms · users · refresh_tokens
@@ -109,12 +113,17 @@ Role enforcement is applied on both the frontend (navigation guards) and backend
 | Authentication | JWT HS256 · 15 min access token · 7 day refresh (SHA-256 hashed, revocable) |
 | Authorisation | `require_role` FastAPI dependency on every protected endpoint |
 | Tenant isolation | `firm_id` from JWT · `WHERE firm_id = :firm_id` enforced in all queries |
-| Secrets | All credentials in `.env` · gitignored · never hardcoded |
+| Secrets | Local `.env` files are gitignored; production secrets belong in the host's secret store |
+| Browser tokens | JWTs are currently stored in browser local storage; XSS could expose them, so deploy trusted frontend code and keep dependencies updated |
 | Rate limiting | slowapi per-IP · 10/min login · 30/min search · 10/min generate |
 | Password policy | ≥ 8 chars · uppercase · lowercase · digit · special character |
 | Upload safety | Extension + magic-bytes check · size limit · UUID filenames on disk |
 | CORS | Origin whitelist from `ALLOWED_ORIGINS` · no wildcard |
-| Prompt injection | User text never in system prompt · passages marked as untrusted reference |
+| Prompt safety | Retrieved passages are treated as untrusted context; verify generated output against original sources |
+
+### Data handling
+
+Uploaded PDFs and persistent research chats are stored by the deployment. Embeddings are generated locally. When a user requests an AI answer, retrieved passage text is sent to the configured language-model provider; review that provider's data terms and your firm's policies before use. LexBase does not claim a compliance certification.
 
 ---
 
@@ -131,9 +140,11 @@ Role enforcement is applied on both the frontend (navigation guards) and backend
 ### 1 — Clone
 
 ```bash
-git clone https://github.com/marehman-exe/Lexbase.git
+git clone https://github.com/<owner>/<repository>.git
 cd Lexbase
 ```
+
+Replace `<owner>/<repository>` with the GitHub repository path.
 
 ### 2 — Configure environment
 
@@ -148,8 +159,8 @@ Fill in the required values:
 | `POSTGRES_PASSWORD` | Any strong password |
 | `DATABASE_URL` | Must match `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` |
 | `SECRET_KEY` | `python -c "import secrets; print(secrets.token_hex(32))"` |
-| `SUPER_ADMIN_EMAIL` | Your admin login email |
-| `SUPER_ADMIN_PASSWORD` | Your admin login password |
+| `SUPER_ADMIN_EMAIL` | A private administrator email of your choice |
+| `SUPER_ADMIN_PASSWORD` | A unique password of at least 12 characters with upper/lowercase letters, digits, and symbols |
 | `GROQ_API_KEY` | From [console.groq.com](https://console.groq.com) |
 
 ### 3 — Start the database
@@ -215,7 +226,8 @@ Configurable limits (set as environment variables on your backend host):
 
 | Variable | Default | Description |
 |---|---|---|
-| `MAX_DOCS_PER_FIRM` | `10` | Max documents per firm |
+| `MAX_DOCS_PER_FIRM` | `1000` | Max documents per firm |
+| `SUMMARY_GENERATION_TIMEOUT_SECONDS` | `4` | Maximum LLM summary generation time before source-excerpt fallback |
 | `MAX_FILE_SIZE_MB` | `25` | Max upload size in MB |
 | `MAX_PAGES_PER_DOC` | `800` | Max pages per document |
 
@@ -243,9 +255,13 @@ Configurable limits (set as environment variables on your backend host):
 | `POST` | `/search` | Firm | Hybrid vector + keyword search |
 | `POST` | `/generate` | Lawyer + Associate | LLM answer with citations |
 | `GET` | `/suggestions` | Firm | Query suggestion chips |
-| `POST` | `/chat-history` | Firm | Save a research session |
-| `PATCH` | `/chat-history/generate` | Lawyer + Associate | Attach AI answer to session |
-| `GET` | `/chat-history` | Firm | Retrieve last 7 days of sessions |
+| `GET` | `/research/chats` | Owner | List and sort your saved chats |
+| `POST` | `/research/chats` | Firm user | Start a chat with an initial question |
+| `POST` | `/research/chats/{id}/messages` | Owner | Add a follow-up question |
+| `POST` | `/research/chats/{id}/messages/{message_id}/run` | Owner | Retrieve fresh passages and generate an answer when allowed by role |
+| `POST` | `/research/chats/{id}/branches` | Owner | Branch from a response or cited passage |
+| `GET` | `/research/chats/{id}/export` | Owner | Export a chat |
+| `GET` | `/chat-history` | Firm user | Retrieve legacy research sessions |
 | `GET` | `/health` | Public | Service + database health check |
 
 ---
@@ -278,7 +294,7 @@ Lexbase/
 │
 ├── vercel.json                   Vercel SPA config + security headers
 ├── render.yaml                   Render Blueprint (web + Postgres)
-├── README-DEPLOY.md              Production deployment guide
+├── README-DEPLOY.md              Self-hosted deployment guide
 ├── .env.example                  Root environment variable template
 └── docker-compose.yml            PostgreSQL 16 + pgvector (local dev)
 ```
@@ -302,9 +318,3 @@ Lexbase/
 | M10 | Hardening & handover | ✅ |
 | M11 | Persistent research history | ✅ |
 | M12 | Public demo deployment | ✅ |
-
----
-
-## Licence
-
-MIT — © 2025 [marehman-exe](https://github.com/marehman-exe)

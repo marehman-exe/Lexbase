@@ -3,10 +3,12 @@
 import logging
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.limiter import limiter
@@ -16,11 +18,12 @@ from models.orm import User, UserRole
 from repositories.document_repo import DocumentRepository
 from services.document_storage import (
     StorageError,
-    generate_presigned_download_url,
+    read_document,
     sanitize_download_filename,
     stream_document,
 )
 from services.ingestion_service import (
+    compute_content_fingerprint,
     delete_file,
     run_ingestion,
     save_file,
@@ -33,6 +36,7 @@ _log = logging.getLogger(__name__)
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 MAX_UPLOAD_BYTES = settings.max_file_size_mb * 1024 * 1024
+MAX_UPLOAD_FILES = 1000
 
 
 class DocumentOut(BaseModel):
@@ -53,9 +57,72 @@ class UploadResponse(BaseModel):
     status: str
 
 
-class DocumentAccessUrlResponse(BaseModel):
-    url: str
-    expires_in_seconds: int
+class BulkUploadItem(BaseModel):
+    filename: str
+    status: Literal["accepted", "duplicate", "rejected"]
+    document_id: uuid.UUID | None = None
+    detail: str | None = None
+
+
+class BulkUploadResponse(BaseModel):
+    results: list[BulkUploadItem]
+    uploaded: int
+    duplicates: int
+    rejected: int
+
+
+def _known_content_fingerprints(
+    repo: DocumentRepository,
+    firm_id: uuid.UUID | None,
+) -> dict[str, str]:
+    """Backfill legacy documents once, then return fingerprints mapped to filenames."""
+    fingerprints: dict[str, str] = {}
+
+    for doc in repo.list_documents(firm_id):
+        fingerprint = doc.content_fingerprint
+        if fingerprint is None:
+            try:
+                content = read_document(doc.stored_filename, expected_firm_id=firm_id)
+            except (FileNotFoundError, PermissionError, StorageError, ValueError):
+                _log.warning(
+                    "Could not fingerprint existing document_id=%s for duplicate detection",
+                    doc.id,
+                )
+                continue
+            fingerprint = compute_content_fingerprint(content)
+            if fingerprint is None or fingerprint in fingerprints:
+                continue
+            doc.content_fingerprint = fingerprint
+
+        if fingerprint:
+            fingerprints.setdefault(fingerprint, doc.original_filename)
+
+    return fingerprints
+
+
+def _cleanup_uploaded_file(
+    stored_name: str,
+    firm_id: uuid.UUID | None,
+    document_id: uuid.UUID | None = None,
+) -> None:
+    try:
+        delete_file(stored_name, expected_firm_id=firm_id)
+    except (StorageError, ValueError, PermissionError):
+        _log.warning("Failed to clean up orphaned upload for document_id=%s", document_id)
+
+
+async def _read_upload_with_limit(file: UploadFile) -> tuple[bytes | None, str | None]:
+    content = bytearray()
+    while True:
+        piece = await file.read(64 * 1024)
+        if not piece:
+            break
+        content.extend(piece)
+        if len(content) > MAX_UPLOAD_BYTES:
+            await file.close()
+            return None, f"File exceeds the {settings.max_file_size_mb} MB limit"
+    return bytes(content), None
+
 
 
 @router.post("", response_model=UploadResponse, status_code=202)
@@ -72,25 +139,35 @@ async def upload_document(
     Only Lawyers can upload — Associates and Paralegals cannot.
     firm_id comes from the JWT.
     """
-    content = b""
-    chunk_size = 64 * 1024
-    while True:
-        piece = await file.read(chunk_size)
-        if not piece:
-            break
-        content += piece
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail=f"File exceeds the {settings.max_file_size_mb} MB limit",
-            )
+    content, read_error = await _read_upload_with_limit(file)
+    if read_error:
+        raise HTTPException(status_code=413, detail=read_error)
+    if content is None:
+        raise RuntimeError("Upload reader returned no content without an error")
 
     repo = DocumentRepository(db)
+    repo.lock_firm_documents(current_user.firm_id)
     firm_doc_count = repo.count_documents_in_firm(current_user.firm_id)
 
     error = validate_upload(file.filename or "", content, firm_doc_count)
     if error:
         raise HTTPException(status_code=400, detail=error)
+
+    content_fingerprint = compute_content_fingerprint(content)
+    fingerprints = (
+        _known_content_fingerprints(repo, current_user.firm_id)
+        if content_fingerprint
+        else {}
+    )
+    if content_fingerprint and content_fingerprint in fingerprints:
+        db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Duplicate document content matches existing file "
+                f"'{fingerprints[content_fingerprint]}'"
+            ),
+        )
 
     # Persist under a firm-scoped server-generated UUID key — never trust client filename.
     try:
@@ -106,20 +183,195 @@ async def upload_document(
             original_filename=sanitize_download_filename(file.filename or "unknown.pdf"),
             stored_filename=stored_name,
             size_bytes=len(content),
+            content_fingerprint=content_fingerprint,
         )
+        document_id = doc.id
+        document_status = doc.status.value
         db.commit()
-        db.refresh(doc)
-    except Exception:
+    except IntegrityError as exc:
         db.rollback()
-        # Clean up stored object so failed DB commits do not leave orphaned files.
-        try:
-            delete_file(stored_name, expected_firm_id=current_user.firm_id)
-        except Exception:
-            _log.warning("Failed to clean up orphaned object after DB rollback")
-        raise HTTPException(status_code=500, detail="Failed to save document metadata")
+        _cleanup_uploaded_file(stored_name, current_user.firm_id)
+        if content_fingerprint and repo.get_document_by_content_fingerprint(
+            current_user.firm_id,
+            content_fingerprint,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="A document with the same extracted content already exists",
+            ) from exc
+        _log.exception("Database integrity error while saving document metadata")
+        raise HTTPException(status_code=500, detail="Failed to save document metadata") from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        _cleanup_uploaded_file(stored_name, current_user.firm_id)
+        _log.exception("Database error while saving document metadata")
+        raise HTTPException(status_code=500, detail="Failed to save document metadata") from exc
 
-    background_tasks.add_task(run_ingestion, str(doc.id))
-    return UploadResponse(document_id=doc.id, status=doc.status.value)
+    background_tasks.add_task(run_ingestion, str(document_id))
+    return UploadResponse(document_id=document_id, status=document_status)
+
+
+@router.post("/bulk", response_model=BulkUploadResponse, status_code=202)
+@limiter.limit("5/minute")
+async def upload_documents(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.LAWYER)),
+):
+    """Accept up to 1,000 PDFs, reporting per-file validation and duplicate outcomes."""
+    if not files:
+        raise HTTPException(status_code=400, detail="Select at least one PDF")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"A maximum of {MAX_UPLOAD_FILES} documents can be uploaded at once",
+        )
+
+    repo = DocumentRepository(db)
+    repo.lock_firm_documents(current_user.firm_id)
+    firm_doc_count = repo.count_documents_in_firm(current_user.firm_id)
+    fingerprints = (
+        _known_content_fingerprints(repo, current_user.firm_id)
+        if firm_doc_count < settings.max_docs_per_firm
+        else {}
+    )
+    results_by_index: list[BulkUploadItem | None] = [None] * len(files)
+    staged_uploads: list[tuple[int, str, str, int, str | None]] = []
+
+    for index, file in enumerate(files):
+        filename = file.filename or "unknown.pdf"
+        if firm_doc_count >= settings.max_docs_per_firm:
+            results_by_index[index] = BulkUploadItem(
+                filename=filename,
+                status="rejected",
+                detail=f"Document limit ({settings.max_docs_per_firm}) reached for this firm",
+            )
+            continue
+
+        content, read_error = await _read_upload_with_limit(file)
+        if read_error:
+            results_by_index[index] = BulkUploadItem(
+                filename=filename,
+                status="rejected",
+                detail=read_error,
+            )
+            continue
+
+        if content is None:
+            raise RuntimeError("Upload reader returned no content without an error")
+        validation_error = validate_upload(filename, content, firm_doc_count)
+        if validation_error:
+            results_by_index[index] = BulkUploadItem(
+                filename=filename,
+                status="rejected",
+                detail=validation_error,
+            )
+            continue
+
+        fingerprint = compute_content_fingerprint(content)
+        duplicate_filename = fingerprints.get(fingerprint) if fingerprint else None
+        if duplicate_filename:
+            results_by_index[index] = BulkUploadItem(
+                filename=filename,
+                status="duplicate",
+                detail=f"Content matches existing file '{duplicate_filename}'",
+            )
+            continue
+
+        try:
+            stored_name = save_file(content, firm_id=current_user.firm_id)
+        except StorageError:
+            _log.exception("Storage write failed during bulk document upload")
+            results_by_index[index] = BulkUploadItem(
+                filename=filename,
+                status="rejected",
+                detail="Document storage is temporarily unavailable",
+            )
+            continue
+
+        staged_uploads.append(
+            (index, filename, stored_name, len(content), fingerprint)
+        )
+        if fingerprint:
+            fingerprints[fingerprint] = sanitize_download_filename(filename)
+        firm_doc_count += 1
+
+    if staged_uploads:
+        try:
+            documents = repo.create_documents_batch(
+                firm_id=current_user.firm_id,
+                uploaded_by=current_user.id,
+                uploads=[
+                    (
+                        sanitize_download_filename(filename),
+                        stored_name,
+                        size_bytes,
+                        fingerprint,
+                    )
+                    for _, filename, stored_name, size_bytes, fingerprint in staged_uploads
+                ],
+            )
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            _log.exception("Integrity error during bulk document metadata save")
+            for index, filename, stored_name, _, fingerprint in staged_uploads:
+                _cleanup_uploaded_file(stored_name, current_user.firm_id)
+                existing_document = (
+                    repo.get_document_by_content_fingerprint(current_user.firm_id, fingerprint)
+                    if fingerprint
+                    else None
+                )
+                if existing_document:
+                    results_by_index[index] = BulkUploadItem(
+                        filename=filename,
+                        status="duplicate",
+                        detail=(
+                            "Content matches existing file "
+                            f"'{existing_document.original_filename}'"
+                        ),
+                    )
+                else:
+                    results_by_index[index] = BulkUploadItem(
+                        filename=filename,
+                        status="rejected",
+                        detail="Batch metadata conflicted; no new documents were saved",
+                    )
+        except SQLAlchemyError:
+            db.rollback()
+            _log.exception("Database error during bulk document metadata save")
+            for index, filename, stored_name, _, _ in staged_uploads:
+                _cleanup_uploaded_file(stored_name, current_user.firm_id)
+                results_by_index[index] = BulkUploadItem(
+                    filename=filename,
+                    status="rejected",
+                    detail="Could not save document metadata; no new documents were saved",
+                )
+        else:
+            for (index, filename, _, _, _), doc in zip(staged_uploads, documents):
+                results_by_index[index] = BulkUploadItem(
+                    filename=filename,
+                    status="accepted",
+                    document_id=doc.id,
+                )
+                background_tasks.add_task(run_ingestion, str(doc.id))
+    else:
+        db.commit()
+
+    results: list[BulkUploadItem] = []
+    for result in results_by_index:
+        if result is None:
+            raise RuntimeError("Bulk upload did not produce a result for every selected file")
+        results.append(result)
+
+    return BulkUploadResponse(
+        results=results,
+        uploaded=sum(result.status == "accepted" for result in results),
+        duplicates=sum(result.status == "duplicate" for result in results),
+        rejected=sum(result.status == "rejected" for result in results),
+    )
 
 
 @router.get("", response_model=list[DocumentOut])
@@ -225,42 +477,3 @@ def stream_document_file(
             "X-Content-Type-Options": "nosniff",
         },
     )
-
-
-@router.get("/{document_id}/access-url", response_model=DocumentAccessUrlResponse)
-def get_document_access_url(
-    document_id: uuid.UUID,
-    download: bool = False,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(
-        UserRole.LAWYER, UserRole.ASSOCIATE, UserRole.PARALEGAL,
-    )),
-):
-    """
-    Return a short-lived private S3 presigned URL after verifying authentication and firm ownership.
-    Only enabled when DOCUMENT_STORAGE_BACKEND=s3.
-    """
-    if settings.document_storage_backend != "s3":
-        raise HTTPException(status_code=400, detail="Presigned URLs require S3 storage backend")
-
-    repo = DocumentRepository(db)
-    doc = repo.get_document(current_user.firm_id, document_id)
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    try:
-        ttl = max(15, min(int(settings.document_presigned_url_ttl_seconds), 300))
-        url = generate_presigned_download_url(
-            doc.stored_filename,
-            original_filename=doc.original_filename,
-            download=download,
-            expected_firm_id=current_user.firm_id,
-            expires_seconds=ttl,
-        )
-    except (ValueError, PermissionError):
-        raise HTTPException(status_code=404, detail="Document not found")
-    except StorageError:
-        _log.exception("Failed to issue presigned URL for document_id=%s", document_id)
-        raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable")
-
-    return DocumentAccessUrlResponse(url=url, expires_in_seconds=ttl)

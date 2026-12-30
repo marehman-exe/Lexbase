@@ -1,13 +1,12 @@
 # LexBase — Backend
 
-> Private legal knowledge assistant — FastAPI backend for the LexBase RAG system.  
-> Built at ILMOTECH as part of the engineering training programme.
+> FastAPI backend for LexBase legal document research.
 
 ---
 
 ## What is LexBase?
 
-LexBase is a multi-tenant RAG (Retrieval-Augmented Generation) application for law firms. Each firm maintains an isolated knowledge base of indexed PDF documents. Users query the knowledge base via hybrid search (vector + keyword) and optionally generate grounded AI summaries with source citations — all without sending client data to external embedding services.
+LexBase is a firm-scoped document research application. It indexes digital-text PDFs and combines vector and keyword search. Lawyers and Associates can request AI answers with source citations; those answers may be inaccurate and must be verified. Embeddings are generated locally, while retrieved passages are sent to the configured LLM provider for answer generation.
 
 ---
 
@@ -15,8 +14,8 @@ LexBase is a multi-tenant RAG (Retrieval-Augmented Generation) application for l
 
 | Repository | Description |
 |---|---|
-| [LAWYER-RAG-SYSTEM-BE](https://github.com/marehman-exe/Lexbase) | FastAPI backend — ingestion, embeddings, hybrid search, LLM generation |
-| [LAWYER-RAG-SYSTEM-FE](https://github.com/marehman-exe/Lexbase) | React 19 frontend — role-aware SPA with JWT auth |
+| [Project README](../README.md) | Setup and project overview |
+| [Frontend guide](../frontend/README.md) | React application setup |
 
 ---
 
@@ -35,7 +34,8 @@ FastAPI (Python 3.12)  ←  uvicorn
     ├── /documents     Upload (Lawyer), list/view/download (all roles), delete (Lawyer)
     ├── /search        Hybrid search (all firm roles)
     ├── /generate      LLM generation (Lawyer + Associate only)
-    └── /suggestions   Document-aware query chips (all firm roles)
+    ├── /suggestions   Document-aware query chips (all firm roles)
+    └── /research/chats Persistent multi-turn chats (owner-scoped)
          │
          ├── PostgreSQL 16 + pgvector
          │     ├── firms, users, refresh_tokens
@@ -123,8 +123,8 @@ FastAPI (Python 3.12)  ←  uvicorn
 ### 1 — Clone the repository
 
 ```bash
-git clone https://github.com/marehman-exe/Lexbase.git
-cd LAWYER-RAG-SYSTEM-BE
+git clone https://github.com/<owner>/<repository>.git
+cd <repository>/backend
 ```
 
 ### 2 — Start the database
@@ -181,6 +181,23 @@ uvicorn main:app --reload
 API is available at **http://localhost:8000**  
 Interactive docs at **http://localhost:8000/docs**
 
+## Persistent Research Chats
+
+Research conversations are stored under `/research/chats`. Each new turn is
+retrieved against the firm's indexed documents; optional single-document scope
+is validated server-side. Chat access is private to its owner, and paralegals
+receive passages without generated answers.
+
+`GET /research/chats/search?q=...` searches the signed-in user's chat titles,
+messages, answers, and passages. Results include the stable chat/message IDs and
+matching context; PostgreSQL full-text indexes support the search, and deleted
+or unavailable source documents are excluded.
+
+Run `alembic upgrade head` before starting the API after updating. The migration
+backfills existing `chat_history` rows into chats and leaves the legacy rows
+intact, then adds the research-chat search indexes. Downgrade is intentionally
+blocked while chat data exists to avoid silently deleting conversations.
+
 ---
 
 ## Environment Variables
@@ -199,7 +216,8 @@ Interactive docs at **http://localhost:8000/docs**
 | `OPENROUTER_API_KEY` | — | Required only when `LLM_PROVIDER=openrouter` |
 | `UPLOAD_DIR` | — | Directory for uploaded PDFs (default: `uploads/`) |
 | `MAX_FILE_SIZE_MB` | — | Upload size cap in MB (default: `25`) |
-| `MAX_DOCS_PER_FIRM` | — | Document limit per firm (default: `10`) |
+| `MAX_DOCS_PER_FIRM` | — | Document limit per firm (default: `1000`) |
+| `SUMMARY_GENERATION_TIMEOUT_SECONDS` | — | LLM summary time budget before source-excerpt fallback (default: `4`) |
 
 ---
 
@@ -304,14 +322,8 @@ backend/
 | Limitation | Production Fix |
 |---|---|
 | FastAPI BackgroundTasks — no retry on crash | Celery + Redis broker |
-| Local disk file storage | S3-compatible object store (boto3) |
+| Local disk file storage | Private `backend/uploads/` directory; include it in backups |
 | Single PostgreSQL instance | Read replica for vector search queries |
 | HNSW incremental inserts | Periodic `REINDEX INDEX CONCURRENTLY` |
 | stdout logging only | OpenTelemetry + structured JSON + trace aggregation |
 | No email delivery for credentials | SMTP integration (SendGrid / SES) |
-
----
-
-## Licence
-
-Internal use only — ILMOTECH Engineering Training Programme.

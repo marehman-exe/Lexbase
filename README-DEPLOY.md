@@ -1,6 +1,6 @@
 # LexBase — Production Deployment Guide
 
-Deploy LexBase for free as a public demo in ~30 minutes.
+Deploy a self-hosted LexBase instance. The public demo URL, if configured, displays the welcome page; it does not provide shared research accounts.
 
 - **Frontend** → [Vercel](https://vercel.com) (free, global CDN, instant redeployments)
 - **Backend API** → [Railway](https://railway.app) or [Render](https://render.com) (free tier available)
@@ -32,7 +32,7 @@ Railway is the simplest option because it provisions Postgres + pgvector in one 
 ### 1-A  Create a Railway project
 
 1. Go to [railway.app](https://railway.app) → **New Project**
-2. Choose **Deploy from GitHub repo** → select `marehman-exe/Lexbase`
+2. Choose **Deploy from GitHub repo** → select your LexBase repository
 3. When asked which service to deploy, set **Root Directory** to `backend/`
 4. Railway detects `Dockerfile` automatically — no extra config needed
 
@@ -69,8 +69,8 @@ In your Railway **backend service** → **Variables** tab, add:
 | `GROQ_API_KEY` | your key from [console.groq.com](https://console.groq.com) |
 | `LLM_PROVIDER` | `groq` |
 | `GROQ_MODEL` | `qwen/qwen3.8-27b` |
-| `SUPER_ADMIN_EMAIL` | `admin@lexbase.internal` (or your own) |
-| `SUPER_ADMIN_PASSWORD` | a strong password — **change after first login** |
+| `SUPER_ADMIN_EMAIL` | your administrator email; set it as a private environment variable |
+| `SUPER_ADMIN_PASSWORD` | a unique password of at least 12 characters with mixed character types; keep it in the host's secret store |
 
 ### 1-E  Deploy
 
@@ -90,8 +90,9 @@ A `render.yaml` is included at the repo root for one-click Blueprint deploys.
 
 1. Go to [render.com](https://render.com) → **New** → **Blueprint**
 2. Connect your GitHub repo — Render reads `render.yaml` automatically
-3. Set the secret env vars in the Render dashboard (marked `sync: false` in `render.yaml`):
+3. Set the private env vars in the Render dashboard (marked `sync: false` in `render.yaml`):
    - `GROQ_API_KEY`
+   - `SUPER_ADMIN_EMAIL`
    - `SUPER_ADMIN_PASSWORD`
 4. After deploy, enable pgvector on the Render Postgres instance:
    ```bash
@@ -107,7 +108,7 @@ A `render.yaml` is included at the repo root for one-click Blueprint deploys.
 ### 3-A  Import the repository
 
 1. Go to [vercel.com](https://vercel.com) → **Add New Project**
-2. Import `marehman-exe/Lexbase` from GitHub
+2. Import your LexBase repository from GitHub
 3. Vercel reads `vercel.json` at the repo root automatically
 
 ### 3-B  Configure the build
@@ -163,17 +164,14 @@ curl https://your-backend.railway.app/health
 # 2. Open the frontend
 open https://lexbase.vercel.app
 
-# 3. Log in with super admin
-#    Email:    admin@lexbase.internal
-#    Password: (what you set in SUPER_ADMIN_PASSWORD)
+# 3. Log in using the private SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD values
 ```
 
 ---
 
 ## Step 5 — Create demo accounts (optional but recommended)
 
-Log in as super admin → **Admin panel** → create demo firm and user accounts so visitors
-can explore without needing admin access.
+Log in as super admin → **Admin panel** → create firm and user accounts for your team.
 
 Suggested demo accounts:
 
@@ -213,7 +211,8 @@ For a demo that may receive sporadic traffic, **Railway free tier** is the best 
 | `OPENROUTER_API_KEY` | — | Fallback LLM key |
 | `SUPER_ADMIN_EMAIL` | ✅ | Admin account email |
 | `SUPER_ADMIN_PASSWORD` | ✅ | Admin account password |
-| `MAX_DOCS_PER_FIRM` | — | Max documents per firm (default: `10`) — raise for larger pilots |
+| `MAX_DOCS_PER_FIRM` | — | Max documents per firm (default: `1000`) |
+| `SUMMARY_GENERATION_TIMEOUT_SECONDS` | — | LLM summary time budget before source-excerpt fallback (default: `4`) |
 | `MAX_FILE_SIZE_MB` | — | Max upload size in MB (default: `25`) |
 | `MAX_PAGES_PER_DOC` | — | Max pages per document (default: `800`) |
 

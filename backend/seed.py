@@ -26,13 +26,7 @@ from models.orm import Firm, User, UserRole
 _pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-_WEAK_PASSWORDS = {
-    "changeme@123!",
-    "changemenow!",
-    "password",
-    "admin123",
-    "admin@123",
-}
+_PLACEHOLDER_PASSWORD_PREFIXES = ("change", "replace", "your_", "password", "admin")
 
 
 def _remove_json_comments(source: str) -> str:
@@ -77,12 +71,20 @@ def _remove_json_comments(source: str) -> str:
     return "".join(out)
 
 
-def _validate_admin_password(password: str) -> None:
+def _validate_production_password(password: str, setting_name: str) -> None:
     if settings.environment.strip().lower() != "production":
         return
-    if password.strip().lower() in _WEAK_PASSWORDS or len(password) < 12:
+    if (
+        len(password) < 12
+        or password.strip().lower().startswith(_PLACEHOLDER_PASSWORD_PREFIXES)
+        or not any(char.isupper() for char in password)
+        or not any(char.islower() for char in password)
+        or not any(char.isdigit() for char in password)
+        or not any(not char.isalnum() for char in password)
+    ):
         raise SystemExit(
-            "Production SUPER_ADMIN_PASSWORD must be at least 12 characters and not a default placeholder"
+            f"Production {setting_name} must be at least 12 characters, use mixed character types, "
+            "and not be a placeholder"
         )
 
 
@@ -95,7 +97,7 @@ def seed() -> None:
     # Abort early with a clear message if the credentials are missing from .env
     if not email or not password:
         raise SystemExit("SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD must be set in .env")
-    _validate_admin_password(password)
+    _validate_production_password(password, "SUPER_ADMIN_PASSWORD")
 
     # Open a database session for the seed operation
     db: Session = SessionLocal()
@@ -164,6 +166,7 @@ def seed_users_file() -> None:
             firm_name = str(item.get("firm_name", "")).strip()
             if not email or "@" not in email or not password:
                 raise SystemExit(f"Seed entry {index + 1} requires a valid email and password")
+            _validate_production_password(password, f"seed password for entry {index + 1}")
             try:
                 role = UserRole(role_value)
             except ValueError:

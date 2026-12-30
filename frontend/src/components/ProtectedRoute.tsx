@@ -28,7 +28,7 @@ function LoadingScreen() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#f5f3ee',
+        backgroundColor: 'var(--color-main)',
       }}
     >
       {/* Pulsing navy circle — simple, no external dependency */}
@@ -37,8 +37,8 @@ function LoadingScreen() {
           width: 40,
           height: 40,
           borderRadius: '50%',
-          border: '3px solid #d9ddd8',
-          borderTopColor: '#0b1f33',
+          border: '3px solid var(--color-border)',
+          borderTopColor: 'var(--color-strong)',
           animation: 'spin 0.8s linear infinite',
         }}
       />

@@ -1,245 +1,427 @@
-// Sidebar.tsx — navy sidebar matching ui.html visual identity
-// This component renders the left-hand navigation panel that is
-// visible on every page once the user is signed in.
-
-import React from 'react'
-// Import the UserRole type to determine which nav items to show
+import { useEffect, useRef, useState } from 'react'
+import {
+  Ellipsis,
+  FileText,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Scale,
+  Search,
+  Settings,
+  Users,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
 import type { UserRole } from '../types/auth'
+import type { ChatSort, ResearchChatSummary } from '../lib/researchChats'
+import type { ThemePreference } from '../hooks/useTheme'
+import DropdownMenu from './DropdownMenu'
 
-// Describes a single entry in the navigation menu
-interface NavItem { key: string; label: string; icon: React.ReactElement }
-
-// All props the Sidebar component needs from its parent
-interface Props {
-  role:       UserRole
-  active:     string
-  onNavigate: (key: string) => void
-  userName:   string
-  firmId:     string | null
-  onSignOut:  () => void
+interface NavItem {
+  key: string
+  label: string
+  icon: React.ReactNode
 }
 
-// ── Lucide-style inline SVG icons ────────────────────────────────────────────
-// Each icon is a small inline SVG so there is no external icon library needed.
-// They are stored in a plain object so they can be referenced by name.
+interface Props {
+  role: UserRole
+  active: string
+  userName: string
+  theme: 'light' | 'dark'
+  themePreference: ThemePreference
+  collapsed: boolean
+  mobileOpen: boolean
+  recentChats: ResearchChatSummary[]
+  chatsLoading: boolean
+  chatsError: boolean
+  activeChatId: string | null
+  chatSort: ChatSort
+  onChatSortChange: (sort: ChatSort) => void
+  onNavigate: (key: string) => void
+  onNewResearch: () => void
+  onOpenChatSearch: () => void
+  onOpenChat: (chatId: string) => void
+  onRenameChat: (chatId: string, title: string) => Promise<void>
+  onToggleChatPin: (chatId: string, pinned: boolean) => void
+  onDuplicateChat: (chatId: string) => void
+  onExportChat: (chatId: string) => void
+  onDeleteChat: (chatId: string) => void
+  onToggleCollapsed: () => void
+  onThemePreferenceChange: (preference: ThemePreference) => void
+  onCloseMobile: () => void
+  onSignOut: () => void
+}
+
+const icon = (Icon: LucideIcon) => (
+  <Icon className="sidebar-icon" size={18} strokeWidth={1.75} aria-hidden="true" />
+)
 
 const icons = {
-  // Magnifying glass — used for the Research navigation item
-  search: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
-    </svg>
-  ),
-  // Two stacked books — used for the Documents navigation item
-  library: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 3h7v18H3z"/><path d="M14 3h7v18h-7z"/>
-    </svg>
-  ),
-  // Group of people silhouettes — used for the Team navigation item
-  users: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-      <circle cx="9" cy="7" r="4"/>
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
-    </svg>
-  ),
-  // Shield shape — available for admin/security-related menu items
-  shield: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-    </svg>
-  ),
-  // Balance scales — brand logo icon displayed in the sidebar header
-  scale: (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 3v18M5 6l-2 8h4L5 6zM19 6l-2 8h4L19 6z"/>
-      <path d="M3 20h18"/>
-    </svg>
-  ),
-  // Gear/cog — used for the Settings navigation item
-  settings: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="3"/>
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-    </svg>
-  ),
-  // Door with arrow — used on the sign-out button in the user footer
-  logOut: (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-      <polyline points="16 17 21 12 16 7"/>
-      <line x1="21" y1="12" x2="9" y2="12"/>
-    </svg>
-  ),
+  add: icon(Plus),
+  search: icon(Search),
+  documents: icon(FileText),
+  team: icon(Users),
+  settings: icon(Settings),
+  brand: icon(Scale),
+  lawyers: icon(Users),
+  collapse: icon(PanelLeftClose),
+  expand: icon(PanelLeftOpen),
+  close: icon(X),
 }
 
-// Build the list of navigation items appropriate for a given user role.
-// Super admins see only the Lawyer Accounts item; firm users see Research etc.
-function getNavItems(role: UserRole): NavItem[] {
-  const items: NavItem[] = []
-  // Super admin only manages lawyer accounts — no research or documents
-  if (role === 'super_admin')
-    items.push({ key: 'lawyers', label: 'Lawyer Accounts', icon: icons.scale })
-  // Firm users (lawyer, associate, paralegal) get research and documents
-  if (role === 'lawyer' || role === 'associate' || role === 'paralegal') {
-    items.push({ key: 'research',  label: 'Research',  icon: icons.search  })
-    items.push({ key: 'documents', label: 'Documents', icon: icons.library })
+const ROLE_LABELS: Record<UserRole, string> = {
+  super_admin: 'Super Admin',
+  lawyer: 'Lawyer',
+  associate: 'Associate',
+  paralegal: 'Paralegal',
+}
+
+interface ChatNode {
+  chat: ResearchChatSummary
+  children: ChatNode[]
+}
+
+function nestChats(chats: ResearchChatSummary[]): ChatNode[] {
+  const nodes = new Map(chats.map(chat => [chat.id, { chat, children: [] as ChatNode[] }]))
+  const roots: ChatNode[] = []
+  for (const chat of chats) {
+    const node = nodes.get(chat.id)!
+    const parent = chat.parent_chat_id ? nodes.get(chat.parent_chat_id) : undefined
+    if (parent && parent !== node) parent.children.push(node)
+    else roots.push(node)
   }
-  // Only the lawyer (firm owner) can manage their team of associates/paralegals
-  if (role === 'lawyer')
-    items.push({ key: 'team', label: 'Team', icon: icons.users })
+  return roots
+}
+
+function getNavItems(role: UserRole): NavItem[] {
+  if (role === 'super_admin') {
+    return [{ key: 'lawyers', label: 'Lawyer Accounts', icon: icons.lawyers }]
+  }
+
+  const items: NavItem[] = [
+    { key: 'chat-search', label: 'Search', icon: icons.search },
+    { key: 'documents', label: 'Documents', icon: icons.documents },
+  ]
+  if (role === 'lawyer') items.push({ key: 'team', label: 'Team', icon: icons.team })
   return items
 }
 
-// Human-readable display labels for each role shown below the user's name
-const ROLE_LABELS: Record<UserRole, string> = {
-  super_admin: 'Super Admin', lawyer: 'Lawyer',
-  associate: 'Associate',     paralegal: 'Paralegal',
-}
-
-// Main sidebar component — renders brand, navigation, workspace card, and user info
-export default function Sidebar({ role, active, onNavigate, userName, firmId, onSignOut }: Props) {
-  // Build the nav items array based on the signed-in user's role
+export default function Sidebar({
+  role,
+  active,
+  userName,
+  theme,
+  themePreference,
+  collapsed,
+  mobileOpen,
+  recentChats,
+  chatsLoading,
+  chatsError,
+  activeChatId,
+  chatSort,
+  onChatSortChange,
+  onNavigate,
+  onNewResearch,
+  onOpenChatSearch,
+  onOpenChat,
+  onRenameChat,
+  onToggleChatPin,
+  onDuplicateChat,
+  onExportChat,
+  onDeleteChat,
+  onToggleCollapsed,
+  onThemePreferenceChange,
+  onCloseMobile,
+  onSignOut,
+}: Props) {
+  const [editingChatId, setEditingChatId] = useState<string | null>(null)
+  const [editingTitle, setEditingTitle] = useState('')
+  const sidebarRef = useRef<HTMLElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const navItems = getNavItems(role)
-  // Create a two-letter initials string for the user avatar circle
   const initials = userName.slice(0, 2).toUpperCase()
+  const researcherRole = role !== 'super_admin'
+  const chatTree = nestChats(recentChats)
+
+  useEffect(() => {
+    if (mobileOpen) closeButtonRef.current?.focus()
+  }, [mobileOpen])
+
+  function navigate(key: string) {
+    onNavigate(key)
+    onCloseMobile()
+  }
+
+  function trapMobileFocus(event: React.KeyboardEvent<HTMLElement>) {
+    if (!mobileOpen || event.key !== 'Tab') return
+    const focusable = Array.from(
+      sidebarRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+      ) ?? [],
+    ).filter(element => element.getClientRects().length > 0)
+    if (!focusable.length) return
+
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 
   return (
-    // Full-height navy sidebar fixed on the left side of the screen
-    <aside
-      style={{ backgroundColor: '#0b1f33', width: '17rem', minHeight: '100vh' }}
-      className="flex flex-col shrink-0 p-5"
-      aria-label="Primary navigation"
-    >
-      {/* ── Brand header ── */}
-      {/* Gold scales icon and LexBase title at the top of the sidebar */}
-      <header className="flex items-center gap-3 px-2 pb-8">
-        <div
-          style={{ backgroundColor: '#c58b2a', color: '#0b1f33' }}
-          className="h-10 w-10 rounded-xl flex items-center justify-center shadow-lg"
-        >
-          {icons.scale}
-        </div>
-        <div>
-          <p className="text-white font-bold tracking-tight text-sm">LexBase</p>
-          <p className="text-xs mt-0.5" style={{ color: '#94a3b8' }}>Legal Knowledge Assistant</p>
-        </div>
-      </header>
-
-      {/* ── Navigation ── */}
-      {/* List of page links filtered to the current user's role */}
-      <nav className="space-y-1" aria-label="Workspace">
-        {navItems.map(item => (
-          // Each button highlights when it matches the currently active page
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => onNavigate(item.key)}
-            className="w-full flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition-all duration-200"
-            style={
-              active === item.key
-                ? { backgroundColor: 'rgba(255,255,255,.12)', color: '#ffffff', fontWeight: 600 }
-                : { color: '#94a3b8', fontWeight: 500 }
-            }
-            // Subtle slide-right effect on hover for inactive items
-            onMouseEnter={e => {
-              if (active !== item.key)
-                (e.currentTarget as HTMLElement).style.transform = 'translateX(3px)'
-            }}
-            onMouseLeave={e => {
-              if (active !== item.key)
-                (e.currentTarget as HTMLElement).style.transform = ''
-            }}
-          >
-            <span className="w-4 h-4 shrink-0">{item.icon}</span>
-            {item.label}
-          </button>
-        ))}
-      </nav>
-
-      {/* ── Firm workspace card ── */}
-      {/* Only shown for users who belong to a firm (firmId is not null) */}
-      {firmId && (
-        <div className="mt-8">
-          <p className="px-3 text-[10px] tracking-[.16em] uppercase font-bold mb-3"
-             style={{ color: '#64748b' }}>Workspace</p>
-          <div className="rounded-2xl p-4 border"
-               style={{ backgroundColor: '#14314b', borderColor: 'rgba(255,255,255,.1)' }}>
-            <p className="text-sm font-semibold text-white">Firm Workspace</p>
-            {/* Green dot and "Connected" label showing the workspace is active */}
-            <div className="mt-3 flex items-center gap-2 text-xs" style={{ color: '#6ee7b7' }}>
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: '#34d399' }} />
-              Connected
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Settings ── */}
-      {/* Settings button rendered separately below the main nav list */}
-      <div className="mt-6">
+    <>
+      {mobileOpen && (
         <button
           type="button"
-          onClick={() => onNavigate('settings')}
-          className="w-full flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition-all duration-200"
-          style={
-            active === 'settings'
-              ? { backgroundColor: 'rgba(255,255,255,.12)', color: '#ffffff', fontWeight: 600 }
-              : { color: '#94a3b8', fontWeight: 500 }
-          }
-          onMouseEnter={e => {
-            if (active !== 'settings')
-              (e.currentTarget as HTMLElement).style.transform = 'translateX(3px)'
-          }}
-          onMouseLeave={e => {
-            if (active !== 'settings')
-              (e.currentTarget as HTMLElement).style.transform = ''
-          }}
-        >
-          <span className="w-4 h-4 shrink-0">{icons.settings}</span>
-          Settings
-        </button>
-      </div>
-
-      {/* ── User footer ── */}
-      {/* Avatar, user name, role label, and sign-out button at bottom */}
-      <footer className="mt-auto pt-8">
-        <div className="flex items-center gap-3 px-2">
-          {/* Circular avatar showing the user's two-letter initials */}
-          <div
-            className="h-9 w-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0"
-            style={{ backgroundColor: '#d9ddd8', color: '#102a43' }}
-          >
-            {initials}
+          className="sidebar-backdrop"
+          aria-label="Close navigation"
+          onClick={onCloseMobile}
+        />
+      )}
+      <aside
+        ref={sidebarRef}
+        className={`app-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}
+        aria-label="Primary navigation"
+        onKeyDown={trapMobileFocus}
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between border-b px-3"
+             style={{ borderColor: 'var(--color-border)' }}>
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                 style={{ backgroundColor: 'var(--color-selected)', color: 'var(--color-accent)' }}>
+              {icons.brand}
+            </div>
+            <span className="sidebar-label truncate text-sm font-semibold">LexBase</span>
           </div>
-          <div className="flex-1 min-w-0">
-            {/* Display name truncates if it is too long for the sidebar width */}
-            <p className="text-sm font-semibold text-white truncate">{userName}</p>
-            <p className="text-xs" style={{ color: '#94a3b8' }}>{ROLE_LABELS[role]}</p>
-          </div>
-          {/* Sign-out button — calls the parent's onSignOut handler when clicked */}
           <button
             type="button"
-            onClick={onSignOut}
-            title="Sign out"
-            className="ml-auto transition-colors focus:outline-none rounded"
-            style={{ color: '#94a3b8' }}
-            onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = '#ffffff'}
-            onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = '#94a3b8'}
-            aria-label="Sign out"
+            className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg md:flex"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={onToggleCollapsed}
           >
-            {icons.logOut}
+            {collapsed ? icons.expand : icons.collapse}
+          </button>
+          <button
+            type="button"
+            ref={closeButtonRef}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg md:hidden"
+            aria-label="Close navigation"
+            onClick={onCloseMobile}
+          >
+            {icons.close}
           </button>
         </div>
-      </footer>
-    </aside>
+
+        <nav className="flex flex-col gap-1 px-2 py-3" aria-label="Workspace">
+          {researcherRole && (
+            <button
+              type="button"
+              className="sidebar-row"
+              onClick={() => {
+                onNewResearch()
+                onCloseMobile()
+              }}
+              aria-label="New research"
+              title="New research"
+            >
+              {icons.add}
+              <span className="sidebar-label">New research</span>
+            </button>
+          )}
+          {navItems.map(item => (
+            <button
+              key={item.key}
+              type="button"
+              className="sidebar-row"
+              aria-current={item.key === 'chat-search' ? undefined : active === item.key ? 'page' : undefined}
+              aria-haspopup={item.key === 'chat-search' ? 'dialog' : undefined}
+              aria-label={item.label}
+              title={item.label}
+              onClick={() => {
+                if (item.key === 'chat-search') {
+                  onOpenChatSearch()
+                  onCloseMobile()
+                } else {
+                  navigate(item.key)
+                }
+              }}
+            >
+              {item.icon}
+              <span className="sidebar-label">{item.label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="sidebar-row"
+            aria-current={active === 'settings' ? 'page' : undefined}
+            aria-label="Settings"
+            title="Settings"
+            onClick={() => navigate('settings')}
+          >
+            {icons.settings}
+            <span className="sidebar-label">Settings</span>
+          </button>
+        </nav>
+
+        {researcherRole && (
+          <section className="sidebar-recent min-h-0 flex-1 overflow-y-auto px-2 pt-3"
+                   aria-label="Recent research">
+            <div className="flex items-center justify-between gap-2 px-2 pb-2">
+              <h2 className="sidebar-section-title whitespace-nowrap text-xs font-medium"
+                  style={{ color: 'var(--color-muted)' }}>
+                Research chats
+              </h2>
+              <DropdownMenu
+                ariaLabel="Sort research chats"
+                value={chatSort}
+                onChange={value => {
+                  if (value === 'recent' || value === 'newest' || value === 'oldest' || value === 'name') {
+                    onChatSortChange(value)
+                  }
+                }}
+                triggerClassName="sidebar-label shrink-0"
+                trigger={null}
+                items={[
+                  { value: 'recent', label: 'Recent activity' },
+                  { value: 'newest', label: 'Newest' },
+                  { value: 'oldest', label: 'Oldest' },
+                  { value: 'name', label: 'Name A-Z' },
+                ]}
+              />
+            </div>
+            {chatsLoading ? (
+              <p className="sidebar-label px-2 text-xs" role="status" style={{ color: 'var(--color-muted)' }}>
+                Loading research chats…
+              </p>
+            ) : chatsError ? (
+              <p className="sidebar-label px-2 text-xs" role="alert" style={{ color: 'var(--color-danger)' }}>
+                Research chats could not be loaded.
+              </p>
+            ) : recentChats.length ? (
+              <div className="flex flex-col gap-1">
+                {chatTree.map(node => renderChatNode(node))}
+              </div>
+            ) : (
+              <p className="sidebar-label px-2 text-xs" style={{ color: 'var(--color-muted)' }}>
+                No saved research chats
+              </p>
+            )}
+          </section>
+        )}
+
+        <footer className="shrink-0 border-t p-2" style={{ borderColor: 'var(--color-border)' }}>
+          <DropdownMenu
+            ariaLabel={`${userName}, ${ROLE_LABELS[role]} account menu`}
+            triggerClassName="sidebar-row w-full"
+            trigger={
+              <>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                      style={{ backgroundColor: 'var(--color-selected)' }}>
+                  {initials}
+                </span>
+                <span className="sidebar-label min-w-0 flex-1 text-left">
+                  <span className="block truncate text-sm font-medium">{userName}</span>
+                  <span className="block text-xs" style={{ color: 'var(--color-muted)' }}>
+                    {ROLE_LABELS[role]}
+                  </span>
+                </span>
+              </>
+            }
+            items={[
+              {
+                label: `Theme: ${themePreference === 'system' ? `System (${theme})` : themePreference}`,
+                onSelect: () => onThemePreferenceChange(
+                  themePreference === 'system' ? 'light'
+                    : themePreference === 'light' ? 'dark'
+                    : 'system',
+                ),
+              },
+              { label: 'Sign out', onSelect: onSignOut },
+            ]}
+          />
+        </footer>
+      </aside>
+    </>
   )
+
+  function renderChatNode(node: ChatNode, depth = 0): React.ReactNode {
+    const { chat } = node
+    const isEditing = editingChatId === chat.id
+    return (
+      <div key={chat.id} className="min-w-0">
+        <div className="flex min-w-0 items-center gap-0.5" style={{ paddingLeft: Math.min(depth, 4) * 12 }}>
+          {isEditing ? (
+            <form
+              className="min-w-0 flex-1"
+              onSubmit={event => {
+                event.preventDefault()
+                const title = editingTitle.trim()
+                if (!title || title === chat.title) {
+                  setEditingChatId(null)
+                  return
+                }
+                void onRenameChat(chat.id, title).then(() => setEditingChatId(null))
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="Rename chat"
+                value={editingTitle}
+                maxLength={200}
+                onChange={event => setEditingTitle(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape') setEditingChatId(null)
+                }}
+                className="w-full rounded border px-2 py-1 text-xs"
+              />
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="sidebar-row min-w-0 flex-1 truncate text-sm"
+              aria-current={activeChatId === chat.id ? 'page' : undefined}
+              title={chat.title}
+              onClick={() => {
+                onOpenChat(chat.id)
+                onCloseMobile()
+              }}
+            >
+              <span className="sidebar-label block min-w-0 flex-1 truncate">{chat.title}</span>
+              {chat.pinned && <span className="sidebar-label text-[10px]" aria-label="Pinned">Pinned</span>}
+            </button>
+          )}
+          <DropdownMenu
+            ariaLabel={`Actions for ${chat.title}`}
+            triggerClassName="sidebar-label h-7 w-7 justify-center px-0"
+            align="end"
+            trigger={<Ellipsis size={18} strokeWidth={1.75} aria-hidden="true" />}
+            items={[
+              { label: 'Rename', onSelect: () => {
+                setEditingChatId(chat.id)
+                setEditingTitle(chat.title)
+              } },
+              { label: chat.pinned ? 'Unpin' : 'Pin', onSelect: () => {
+                onToggleChatPin(chat.id, !chat.pinned)
+              } },
+              { label: 'Duplicate', onSelect: () => {
+                onDuplicateChat(chat.id)
+              } },
+              { label: 'Export', onSelect: () => {
+                onExportChat(chat.id)
+              } },
+              { label: 'Delete', danger: true, onSelect: () => {
+                  if (window.confirm(`Delete "${chat.title}"? Its branches will be kept.`)) onDeleteChat(chat.id)
+              } },
+            ]}
+          />
+        </div>
+        {node.children.map(child => renderChatNode(child, depth + 1))}
+      </div>
+    )
+  }
 }

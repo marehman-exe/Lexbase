@@ -22,7 +22,7 @@ The application includes a React web client, FastAPI API, PostgreSQL/pgvector sc
 
 Suitable in principle for solo lawyers, small practices, and larger firms that can operate a web application and PostgreSQL. Scale, jurisdictional suitability, and performance depend on the buyer's deployment and must be validated before production use.
 
-Primary deployment path: private network or buyer-controlled cloud, HTTPS at the ingress, PostgreSQL with pgvector, private persistent file storage (S3-compatible storage is supported), restricted administrator access, backups, monitoring, and buyer-managed secrets. See [SELLER-DEPLOYMENT.md](SELLER-DEPLOYMENT.md).
+Primary deployment path: buyer-controlled computer or server, PostgreSQL with pgvector, private persistent local file storage, restricted administrator access, backups, monitoring, and buyer-managed secrets. See [SELLER-DEPLOYMENT.md](SELLER-DEPLOYMENT.md).
 
 ## Publication checklist — owner action required
 

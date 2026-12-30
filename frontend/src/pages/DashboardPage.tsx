@@ -4,22 +4,37 @@
 // which navigation item the user has clicked.
 
 // useState tracks which page is currently displayed in the content area
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Menu } from 'lucide-react'
 // useNavigate lets us send the user back to /login after sign-out
 import { useNavigate } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 // useAuth provides the current user object and the logout helper
 import { useAuth } from '../context/AuthContext'
 // The shared axios instance used to call the logout endpoint on the server
 import api, { API_BASE_URL } from '../lib/api'
 // Sidebar renders the left-hand navigation panel
 import Sidebar from '../components/Sidebar'
+import ChatSearchDialog from '../components/ChatSearchDialog'
+import { useTheme } from '../hooks/useTheme'
+import {
+  deleteResearchChat,
+  duplicateResearchChat,
+  exportResearchChat,
+  fetchResearchChats,
+  researchChatsQueryKey,
+  updateResearchChat,
+  type ChatSearchResult,
+  type ChatSearchTarget,
+  type ChatSort,
+} from '../lib/researchChats'
 // Page shown when the user must set a new password on first login
 import ChangePasswordPage from './ChangePasswordPage'
 // Inner pages rendered in the main content area based on active navigation
 import AdminPage from './AdminPage'
 import TeamPage from './TeamPage'
 import DocumentsPage from './DocumentsPage'
-import ResearchPage from './ResearchPage'
+import MultiTurnResearchPage from './MultiTurnResearchPage'
 import SettingsPage from './SettingsPage'
 
 // Determine which page to show first based on the user's role.
@@ -34,8 +49,48 @@ export default function DashboardPage() {
   // Destructure user info and auth helpers from the auth context
   const { user, login, logout } = useAuth()
   const navigate  = useNavigate()
+  const queryClient = useQueryClient()
+  const { theme, preference: themePreference, setPreference: setThemePreference } = useTheme()
   // Track which section key is currently active in the sidebar
   const [page, setPage] = useState(() => defaultPage(user?.role ?? ''))
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [researchResetKey, setResearchResetKey] = useState(0)
+  const [activeChatId, setActiveChatId] = useState<string | null>(null)
+  const [chatSort, setChatSort] = useState<ChatSort>('recent')
+  const [chatActionError, setChatActionError] = useState<string | null>(null)
+  const [chatSearchOpen, setChatSearchOpen] = useState(false)
+  const [searchTarget, setSearchTarget] = useState<ChatSearchTarget | null>(null)
+  const searchRequestId = useRef(0)
+  const mobileMenuButton = useRef<HTMLButtonElement>(null)
+  const closeMobileSidebar = useCallback(() => {
+    setMobileOpen(false)
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      window.requestAnimationFrame(() => mobileMenuButton.current?.focus())
+    }
+  }, [])
+  const handleSearchTargetHandled = useCallback((requestId: number) => {
+    setSearchTarget(current => current?.requestId === requestId ? null : current)
+  }, [])
+  const {
+    data: recentChats = [],
+    isLoading: chatsLoading,
+    isError: chatsError,
+  } = useQuery({
+    queryKey: researchChatsQueryKey(user?.userId, chatSort),
+    queryFn: () => fetchResearchChats(chatSort),
+    staleTime: 30_000,
+    enabled: Boolean(user?.userId && user.role !== 'super_admin'),
+  })
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMobileSidebar()
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [mobileOpen, closeMobileSidebar])
 
   // Force password change on first login
   // If mustChangePw is true the user cannot access any other page yet
@@ -87,35 +142,181 @@ export default function DashboardPage() {
   // We take the first 8 characters so the sidebar doesn't overflow
   const displayName = user?.userId?.slice(0, 8) ?? 'User'
 
+  function navigateToPage(nextPage: string) {
+    setPage(nextPage)
+    setMobileOpen(false)
+  }
+
+  function startNewResearch() {
+    setPage('research')
+    setActiveChatId(null)
+    setSearchTarget(null)
+    setResearchResetKey(key => key + 1)
+    setMobileOpen(false)
+  }
+
+  function openResearchChat(chatId: string) {
+    setPage('research')
+    setActiveChatId(chatId)
+    setSearchTarget(null)
+  }
+
+  function openSearchResult(result: ChatSearchResult, query: string) {
+    setChatSearchOpen(false)
+    setPage('research')
+    setActiveChatId(result.chat_id)
+    setSearchTarget({
+      requestId: ++searchRequestId.current,
+      chatId: result.chat_id,
+      messageId: result.message_id,
+      passageId: result.passage_id,
+      matchType: result.match_type,
+      query,
+    })
+    setMobileOpen(false)
+  }
+
+  function openChatSearch() {
+    setChatSearchOpen(true)
+    setMobileOpen(false)
+  }
+
+  async function runChatAction(action: () => Promise<unknown>) {
+    setChatActionError(null)
+    try {
+      await action()
+      await queryClient.invalidateQueries({
+        queryKey: researchChatsQueryKey(user?.userId),
+      })
+    } catch {
+      setChatActionError('The research chat action failed. Please try again.')
+    }
+  }
+
+  async function renameChat(chatId: string, title: string) {
+    await runChatAction(() => updateResearchChat(chatId, { title }))
+  }
+
+  function toggleChatPin(chatId: string, pinned: boolean) {
+    void runChatAction(() => updateResearchChat(chatId, { pinned }))
+  }
+
+  function duplicateChat(chatId: string) {
+    void runChatAction(async () => {
+      const duplicate = await duplicateResearchChat(chatId)
+      setPage('research')
+      setActiveChatId(duplicate.chat.id)
+    })
+  }
+
+  function exportChat(chatId: string) {
+    void runChatAction(async () => {
+      const blob = await exportResearchChat(chatId)
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = `lexbase-research-${chatId}.md`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(objectUrl)
+    })
+  }
+
+  function removeChat(chatId: string) {
+    void runChatAction(async () => {
+      await deleteResearchChat(chatId)
+      if (activeChatId === chatId) {
+        setActiveChatId(null)
+        setSearchTarget(null)
+        setResearchResetKey(key => key + 1)
+      }
+    })
+  }
+
   return (
-    // Full-height flex row: sidebar on the left, content area on the right
-    <div className="flex min-h-screen" style={{ backgroundColor: '#f5f3ee' }}>
-      {/* Sidebar receives the active page key and a callback to change it */}
+    <div className="app-shell flex h-dvh min-h-0 overflow-hidden">
       <Sidebar
         role={user!.role}
         active={page}
-        onNavigate={setPage}
+        onNavigate={navigateToPage}
         userName={displayName}
-        firmId={user?.firmId ?? null}
+        theme={theme}
+        themePreference={themePreference}
+        collapsed={collapsed}
+        mobileOpen={mobileOpen}
+        recentChats={recentChats}
+        chatsLoading={chatsLoading}
+        chatsError={chatsError}
+        activeChatId={activeChatId}
+        chatSort={chatSort}
+        onChatSortChange={setChatSort}
+        onNewResearch={startNewResearch}
+        onOpenChatSearch={openChatSearch}
+        onOpenChat={openResearchChat}
+        onRenameChat={renameChat}
+        onToggleChatPin={toggleChatPin}
+        onDuplicateChat={duplicateChat}
+        onExportChat={exportChat}
+        onDeleteChat={removeChat}
+        onToggleCollapsed={() => setCollapsed(value => !value)}
+        onThemePreferenceChange={setThemePreference}
+        onCloseMobile={closeMobileSidebar}
         onSignOut={handleSignOut}
       />
 
-      {/* Scrollable main content area — renders the active inner page */}
-      <main className="flex-1 overflow-auto min-w-0">
-        <div className="p-6 lg:p-8 w-full">
-          {/* Conditionally render each page based on the active sidebar key */}
-          {page === 'lawyers'   && <AdminPage />}
-          {page === 'research'  && <ResearchPage />}
-          {page === 'documents' && <DocumentsPage />}
-          {page === 'team'      && <TeamPage />}
-          {/* SettingsPage gets a callback to return to the default page after a password change */}
-          {page === 'settings'  && (
-            <SettingsPage
-              onPasswordChanged={() => setPage(defaultPage(user?.role ?? ''))}
+      <div className="app-content">
+        <header className="mobile-app-header">
+          <button
+            type="button"
+            ref={mobileMenuButton}
+            className="flex h-8 w-8 items-center justify-center rounded-lg"
+            aria-label="Open navigation"
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen(true)}
+          >
+            <Menu size={18} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <span className="text-sm font-semibold">LexBase</span>
+        </header>
+
+        <main className={`dashboard-main ${page === 'research' ? 'research-main' : ''}`}>
+          {page === 'research' ? (
+            <MultiTurnResearchPage
+              key={`${researchResetKey}:${activeChatId ?? 'new'}`}
+              activeChatId={activeChatId}
+              onActiveChatChange={setActiveChatId}
+              searchTarget={searchTarget?.chatId === activeChatId ? searchTarget : null}
+              onSearchTargetHandled={handleSearchTargetHandled}
             />
+          ) : (
+            <div className="page-container">
+              {page === 'lawyers' && <AdminPage />}
+              {page === 'documents' && <DocumentsPage />}
+              {page === 'team' && <TeamPage />}
+              {page === 'settings' && (
+                <SettingsPage
+                  onPasswordChanged={() => setPage(defaultPage(user?.role ?? ''))}
+                  themePreference={themePreference}
+                  onThemePreferenceChange={setThemePreference}
+                />
+              )}
+            </div>
           )}
-        </div>
-      </main>
+          {chatActionError && (
+            <p className="fixed bottom-4 right-4 z-50 rounded-lg border px-4 py-3 text-sm"
+               role="alert"
+               style={{ borderColor: 'var(--color-danger)', background: 'var(--color-main)', color: 'var(--color-danger)' }}>
+              {chatActionError}
+            </p>
+          )}
+        </main>
+      </div>
+      <ChatSearchDialog
+        open={chatSearchOpen}
+        onClose={() => setChatSearchOpen(false)}
+        onSelectResult={openSearchResult}
+      />
     </div>
   )
 }

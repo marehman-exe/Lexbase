@@ -12,8 +12,31 @@ from sqlalchemy.orm import Session
 
 # BaseRepository provides the shared db session attribute
 from repositories.base import BaseRepository
-# ORM model for the chat_history table
-from models.orm import ChatHistory
+# ORM models for legacy history and ready documents
+from models.orm import ChatHistory, Document, DocumentStatus
+
+
+def _hide_unavailable_passages(
+    payload: dict | None,
+    available_document_ids: set[str],
+) -> dict | None:
+    if payload is None:
+        return None
+
+    safe_payload = dict(payload)
+    for key in ("results", "passages"):
+        passages = safe_payload.get(key)
+        if isinstance(passages, list):
+            safe_payload[key] = [
+                passage
+                for passage in passages
+                if isinstance(passage, dict)
+                and str(passage.get("document_id", "")) in available_document_ids
+            ]
+            if key == "results" and "total" in safe_payload:
+                safe_payload["total"] = len(safe_payload[key])
+                safe_payload["no_results"] = not safe_payload[key]
+    return safe_payload
 
 
 class ChatHistoryRepository(BaseRepository):
@@ -93,12 +116,27 @@ class ChatHistoryRepository(BaseRepository):
             .limit(limit)
             .all()
         )
+        available_document_ids = {
+            str(document_id)
+            for (document_id,) in self.db.query(Document.id)
+            .filter(
+                Document.firm_id == firm_id,
+                Document.status == DocumentStatus.READY,
+            )
+            .all()
+        }
         return [
             {
                 "id":            str(row.id),
                 "query_text":    row.query_text,
-                "search_resp":   json.loads(row.search_resp)   if row.search_resp   else None,
-                "generate_resp": json.loads(row.generate_resp) if row.generate_resp else None,
+                "search_resp": _hide_unavailable_passages(
+                    json.loads(row.search_resp) if row.search_resp else None,
+                    available_document_ids,
+                ),
+                "generate_resp": _hide_unavailable_passages(
+                    json.loads(row.generate_resp) if row.generate_resp else None,
+                    available_document_ids,
+                ),
                 "created_at":    row.created_at.isoformat(),
             }
             for row in rows

@@ -66,12 +66,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Only need async init if access token is expired but refresh token exists
     return validAccess === null && refreshToken !== null
   })
+  const refreshGeneration = useRef(0)
 
   useEffect(() => {
     // Nothing to do — either already resolved or no refresh token to try
     if (!initialising) return
 
-    cancelledRef.current = false
+    let cancelled = false
+    const generation = refreshGeneration.current
+    const shouldCancel = () => cancelled || generation !== refreshGeneration.current
 
     async function tryRefresh() {
       const refreshToken = localStorage.getItem('refresh_token')
@@ -87,9 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               body: JSON.stringify({ refresh_token: refreshToken }),
             },
           )
-          if (cancelledRef.current) return
+          if (shouldCancel()) return
           if (res.ok) {
             const data = await res.json()
+            if (shouldCancel()) return
             localStorage.setItem('access_token', data.access_token)
             localStorage.setItem('refresh_token', data.refresh_token)
             setUser(decodeUser(data.access_token, mustChangePw))
@@ -97,26 +101,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             clearStorage()
           }
         } catch {
-          if (!cancelledRef.current) clearStorage()
+          if (!shouldCancel()) clearStorage()
         }
       } else {
         clearStorage()
       }
 
-      if (!cancelledRef.current) setInitialising(false)
+      if (!shouldCancel()) setInitialising(false)
     }
 
     tryRefresh()
-    return () => { cancelledRef.current = true }
+    return () => { cancelled = true }
   }, [initialising])
 
-  // cancelledRef lets login() cancel any in-flight refresh so it can't
+  // The generation lets login/logout cancel an in-flight refresh so it can't
   // wipe the freshly-logged-in user after login() already set the state.
-  const cancelledRef = useRef(false)
-
   function login(accessToken: string, refreshToken: string, mustChangePw = false) {
     // Cancel any background refresh that is still in-flight
-    cancelledRef.current = true
+    refreshGeneration.current += 1
     localStorage.setItem('access_token', accessToken)
     localStorage.setItem('refresh_token', refreshToken)
     localStorage.setItem('must_change_pw', String(mustChangePw))
@@ -126,6 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
+    refreshGeneration.current += 1
     clearStorage()
     setUser(null)
   }

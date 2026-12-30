@@ -1,6 +1,9 @@
 # suggestions.py — GET /suggestions: return keyphrases for the current firm
 
 # Import FastAPI tools for routing and dependency injection
+import re
+from uuid import UUID
+
 from fastapi import APIRouter, Depends
 # Import Pydantic for defining the response data shape
 from pydantic import BaseModel
@@ -12,13 +15,24 @@ from core.security import require_role
 # Import the database session dependency
 from db.session import get_db
 # Import ORM models used in the query and role check
-from models.orm import User, UserRole, SuggestedQuery
+from models.orm import Chunk, Document, DocumentStatus, SuggestedQuery, User, UserRole
+from services.suggestion_service import _question_for_phrase, _questions_from_document
 
 # Create the suggestions router — all routes here will be prefixed with /suggestions
 router = APIRouter(prefix="/suggestions", tags=["suggestions"])
 
 # Maximum number of suggestion chips returned to the client in one request
 _MAX_RESULTS = 12
+_FALLBACK_CHUNK_LIMIT = 500
+
+
+def _suggestion_key(question: str) -> str:
+    normalized = re.sub(
+        r"\bcrp\s+\d{1,5}/\d{2,4}\b",
+        "crp citation",
+        question.casefold(),
+    )
+    return normalized
 
 
 # Shape of a single suggestion item returned in the response list
@@ -26,7 +40,7 @@ class SuggestionOut(BaseModel):
     query_text: str
 
 
-# Suggestions endpoint — returns up to 12 recent keyphrases from the firm's indexed documents
+# Suggestions endpoint — returns up to 12 questions grounded in indexed firm documents
 @router.get("", response_model=list[SuggestionOut])
 def get_suggestions(
     db: Session = Depends(get_db),
@@ -36,24 +50,20 @@ def get_suggestions(
     )),
 ):
     """
-    Return up to 12 distinct keyphrases extracted from this firm's indexed
-    documents.  Results are ordered by recency (newest document first) so
-    that chips stay fresh as new documents are added.
-    Scoped strictly to the current user's firm_id from the JWT.
+    Return up to 12 distinct questions extracted from this firm's indexed
+    documents. Stored questions are ordered by recency, with indexed text used
+    to fill gaps for older documents that predate suggestion generation.
+    Results are scoped strictly to the current user's firm_id from the JWT.
 
-    Guard-rail filtering is applied at read time so that any phrases stored
-    before MIN_WORDS was raised to 3 are silently excluded (not deleted —
-    deletion happens lazily on the next re-ingestion of each document).
+    Legacy stored phrases are converted to concise questions when possible;
+    numeric/OCR noise and topics without enough context are excluded.
     """
-    # Import the off-topic guard here to filter out irrelevant suggestions at read time
-    from services.query_guard import is_off_topic
-
     # Fetch more rows than needed so filtering still leaves enough valid suggestions
     rows = (
         db.query(SuggestedQuery.query_text)
         .filter(SuggestedQuery.firm_id == current_user.firm_id)
         .order_by(SuggestedQuery.created_at.desc())
-        .limit(_MAX_RESULTS * 4)   # fetch extra so filtering still gives enough
+        .limit(_MAX_RESULTS * 16)   # allow template deduplication to retain variety
         .all()
     )
 
@@ -68,17 +78,46 @@ def get_suggestions(
         # Stop once we have collected enough suggestions to show
         if len(result) >= _MAX_RESULTS:
             break
-        # Skip phrases that are too short to pass the search guard
-        words = text.strip().split()
-        if len(words) < 3:
-            continue
-        # Skip phrases that the off-topic guard would reject at search time
-        off_topic, _ = is_off_topic(text)
-        if off_topic:
+        question = _question_for_phrase(text)
+        if not question:
             continue
         # Skip duplicate phrases that already appear in the result list
-        key = text.lower()
+        key = _suggestion_key(question)
         if key not in seen:
             seen.add(key)
-            result.append(SuggestionOut(query_text=text))
+            result.append(SuggestionOut(query_text=question))
+
+    if len(result) < 4:
+        # Older indexed documents may predate persisted suggestion generation.
+        # Derive only questions supported by their firm-scoped indexed text.
+        chunk_rows = (
+            db.query(Chunk.document_id, Chunk.text)
+            .join(Document, Chunk.document_id == Document.id)
+            .filter(
+                Document.firm_id == current_user.firm_id,
+                Document.status == DocumentStatus.READY,
+            )
+            .order_by(
+                Document.created_at.desc(),
+                Chunk.document_id.asc(),
+                Chunk.chunk_index.asc(),
+            )
+            .limit(_FALLBACK_CHUNK_LIMIT)
+            .all()
+        )
+        texts_by_document: dict[UUID, list[str]] = {}
+        for document_id, text in chunk_rows:
+            texts_by_document.setdefault(document_id, []).append(text)
+
+        for texts in texts_by_document.values():
+            for question in _questions_from_document(texts, []):
+                key = _suggestion_key(question)
+                if key not in seen:
+                    seen.add(key)
+                    result.append(SuggestionOut(query_text=question))
+                    if len(result) >= _MAX_RESULTS:
+                        break
+            if len(result) >= _MAX_RESULTS:
+                break
+
     return result

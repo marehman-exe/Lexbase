@@ -1,5 +1,6 @@
 """Deterministic safety and guardrail checks for generation output validation."""
 
+import asyncio
 import os
 import unittest
 from unittest.mock import patch
@@ -13,8 +14,10 @@ from core.config import settings
 from core.llm_provider import LLMProvider
 from services.generation_service import (
     _SYSTEM_PROMPT,
+    _INSUFFICIENT_EVIDENCE_ANSWER,
     _build_user_message,
     _citations_are_valid,
+    build_extractive_summary,
     _strip_thinking,
     generate_answer,
 )
@@ -56,6 +59,12 @@ class _FakeProvider(LLMProvider):
         return self._reply
 
 
+class _SlowProvider(LLMProvider):
+    async def generate(self, system_prompt: str, user_message: str) -> str:
+        await asyncio.sleep(1)
+        return "This should time out [1]."
+
+
 class GenerationGuardrailTests(unittest.IsolatedAsyncioTestCase):
     def test_citation_validation_cases(self):
         test_citations_must_exist_and_reference_retrieved_passages()
@@ -71,12 +80,48 @@ class GenerationGuardrailTests(unittest.IsolatedAsyncioTestCase):
         assert "not legal advice" in lowered
         assert "verify all citations" in lowered
 
+    def test_extractive_summary_does_not_quote_unmatched_passages(self):
+        answer = build_extractive_summary(
+            "What is the patent filing fee?",
+            [{"filename": "notice.pdf", "page_number": 1, "text": "Notice is 30 days."}],
+        )
+        self.assertEqual(answer, _INSUFFICIENT_EVIDENCE_ANSWER)
+
+    def test_case_outcome_fallback_prefers_the_actual_disposition(self):
+        answer = build_extractive_summary(
+            "What did the court decide in CRP 521/24?",
+            [
+                {
+                    "filename": "c.r.p._521_2024.pdf",
+                    "page_number": 3,
+                    "text": (
+                        "The case can be taken up by this Court. "
+                        "The instant petitions are dismissed and leave is refused."
+                    ),
+                }
+            ],
+        )
+        self.assertIn("petitions are dismissed and leave is refused", answer)
+        self.assertNotIn("case can be taken up", answer)
+
     async def test_generate_suppresses_fabricated_citations(self):
         passages = [{"filename": "doc.pdf", "page_number": 1, "text": "Notice is 30 days."}]
         with patch("services.generation_service.get_llm_provider", return_value=_FakeProvider("Claim [2].")):
             res = await generate_answer("What is notice?", passages, provider_override="groq")
         self.assertTrue(res["fallback"])
-        self.assertIsNone(res["answer"])
+        self.assertIsNotNone(res["answer"])
+        self.assertTrue(_citations_are_valid(res["answer"], len(passages)))
+
+    async def test_generation_timeout_returns_extractive_summary(self):
+        passages = [{"filename": "doc.pdf", "page_number": 1, "text": "Notice must be served within thirty days."}]
+        with (
+            patch.object(settings, "summary_generation_timeout_seconds", 0.01),
+            patch("services.generation_service.get_llm_provider", return_value=_SlowProvider()),
+        ):
+            res = await generate_answer("When must notice be served?", passages, provider_override="groq")
+        self.assertTrue(res["fallback"])
+        self.assertIn("Notice must be served within thirty days.", res["answer"])
+        self.assertTrue(_citations_are_valid(res["answer"], len(passages)))
 
     async def test_generate_accepts_grounded_citations(self):
         passages = [{"filename": "doc.pdf", "page_number": 1, "text": "Notice is 30 days."}]
@@ -96,6 +141,7 @@ class GenerationGuardrailTests(unittest.IsolatedAsyncioTestCase):
             res = await generate_answer("What is the patent fee?", passages, provider_override="groq")
         self.assertTrue(res["refused"])
         self.assertFalse(res["fallback"])
+        self.assertEqual(res["answer"], _INSUFFICIENT_EVIDENCE_ANSWER)
 
     async def test_no_silent_openrouter_fallback_by_default(self):
         passages = [{"filename": "doc.pdf", "page_number": 1, "text": "Notice is 30 days."}]

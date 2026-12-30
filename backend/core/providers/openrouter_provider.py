@@ -54,9 +54,7 @@ class OpenRouterProvider(LLMProvider):
                 {"role": "user",   "content": user_message},
             ],
             "temperature": 0.1,
-            # 500 tokens matches Groq — enough for Summary + Key Findings + Sources.
-            # 1500 was never needed and made every response wait ~3× longer than necessary.
-            "max_tokens":  500,
+            "max_tokens":  350,
         }
 
         # Keep track of the last error message for reporting if all retries fail

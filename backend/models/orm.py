@@ -11,11 +11,11 @@ from datetime import datetime
 from pgvector.sqlalchemy import Vector
 # Import all the column types and SQL functions used in the table definitions
 from sqlalchemy import (
-    BigInteger, Boolean, DateTime, Enum, ForeignKey,
-    Index, Integer, String, Text, func,
+    BigInteger, Boolean, DateTime, Enum, Float, ForeignKey,
+    Index, Integer, String, Text, UniqueConstraint, func,
 )
 # Import the PostgreSQL-specific UUID column type
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 # Import the base class and mapping tools for defining ORM models
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -146,6 +146,8 @@ class Document(Base):
     stored_filename   : Mapped[str]            = mapped_column(String(255), nullable=False, unique=True)  # UUID on disk
     # The size of the uploaded file in bytes
     size_bytes        : Mapped[int]            = mapped_column(BigInteger, nullable=False)
+    # Hash of normalized extracted text used to reject duplicate documents
+    content_fingerprint: Mapped[str | None]     = mapped_column(String(64), nullable=True)
     # How many pages the PDF contains (filled in after processing)
     page_count        : Mapped[int | None]     = mapped_column(Integer, nullable=True)
     # Current processing status of this document
@@ -169,6 +171,11 @@ class Document(Base):
     # Index on firm_id for fast queries that filter documents by firm
     __table_args__ = (
         Index("ix_documents_firm_id", "firm_id"),
+        UniqueConstraint(
+            "firm_id",
+            "content_fingerprint",
+            name="uq_documents_firm_content_fingerprint",
+        ),
     )
 
 
@@ -289,4 +296,70 @@ class ChatHistory(Base):
     # Composite index: filter by user_id + created_at for the 7-day history query
     __table_args__ = (
         Index("ix_chat_history_user_created", "user_id", "created_at"),
+    )
+
+
+class ResearchChat(Base):
+    __tablename__ = "research_chats"
+
+    id                    : Mapped[uuid.UUID]       = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    firm_id               : Mapped[uuid.UUID]       = mapped_column(UUID(as_uuid=True), ForeignKey("firms.id", ondelete="CASCADE"), nullable=False)
+    owner_user_id         : Mapped[uuid.UUID]       = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title                 : Mapped[str]             = mapped_column(String(200), nullable=False)
+    pinned                : Mapped[bool]            = mapped_column(Boolean, default=False, nullable=False)
+    scope_document_id     : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    scope_document_name   : Mapped[str | None]      = mapped_column(String(255), nullable=True)
+    parent_chat_id        : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("research_chats.id", ondelete="SET NULL"), nullable=True)
+    parent_message_id     : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("research_messages.id", ondelete="SET NULL"), nullable=True)
+    source_passage_id     : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("research_passages.id", ondelete="SET NULL"), nullable=True)
+    parent_title_snapshot : Mapped[str | None]      = mapped_column(String(200), nullable=True)
+    legacy_history_id     : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), unique=True, nullable=True)
+    created_at            : Mapped[datetime]         = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at            : Mapped[datetime]         = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_research_chats_owner_activity", "firm_id", "owner_user_id", "updated_at"),
+        Index("ix_research_chats_parent", "parent_chat_id"),
+    )
+
+
+class ResearchMessage(Base):
+    __tablename__ = "research_messages"
+
+    id                     : Mapped[uuid.UUID]       = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    chat_id                : Mapped[uuid.UUID]       = mapped_column(UUID(as_uuid=True), ForeignKey("research_chats.id", ondelete="CASCADE"), nullable=False)
+    sequence               : Mapped[int]             = mapped_column(Integer, nullable=False)
+    role                   : Mapped[str]             = mapped_column(String(20), nullable=False)
+    content                : Mapped[str | None]      = mapped_column(Text, nullable=True)
+    standalone_query       : Mapped[str | None]      = mapped_column(Text, nullable=True)
+    status                 : Mapped[str]             = mapped_column(String(20), default="complete", nullable=False)
+    reply_to_message_id    : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("research_messages.id", ondelete="SET NULL"), nullable=True)
+    revision_of_message_id : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("research_messages.id", ondelete="SET NULL"), nullable=True)
+    search_snapshot        : Mapped[dict | None]     = mapped_column(JSONB, nullable=True)
+    generation_snapshot    : Mapped[dict | None]     = mapped_column(JSONB, nullable=True)
+    created_at             : Mapped[datetime]         = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("chat_id", "sequence", name="uq_research_messages_chat_sequence"),
+        Index("ix_research_messages_chat_sequence", "chat_id", "sequence"),
+        Index("ix_research_messages_reply", "reply_to_message_id"),
+    )
+
+
+class ResearchPassage(Base):
+    __tablename__ = "research_passages"
+
+    id          : Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    message_id  : Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("research_messages.id", ondelete="CASCADE"), nullable=False)
+    document_id : Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    chunk_id    : Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("chunks.id", ondelete="SET NULL"), nullable=True)
+    filename    : Mapped[str] = mapped_column(String(255), nullable=False)
+    page_number : Mapped[int] = mapped_column(Integer, nullable=False)
+    text        : Mapped[str] = mapped_column(Text, nullable=False)
+    score       : Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    created_at  : Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_research_passages_message", "message_id"),
+        Index("ix_research_passages_document", "document_id"),
     )

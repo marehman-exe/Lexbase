@@ -1,10 +1,12 @@
 ﻿# ── Secrets — NEVER commit ───────────────────────────────────────────────────
 .env
 *.env
+.env.*
 !.env.example
 !backend/.env.example
 !frontend/.env.example
 Lexbase Logins.txt
+Run Lexbase.txt
 seed-users.json
 backend/seed-users.json
 *.pem

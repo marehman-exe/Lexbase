@@ -14,7 +14,7 @@ from db.session import get_db
 from models.orm import QueryLog, User, UserRole
 from repositories.search_repo import SearchRepository
 from services.embedding_service import embed_query
-from services.generation_service import generate_answer
+from services.generation_service import build_extractive_summary, generate_answer
 from services.query_guard import is_off_topic
 
 router = APIRouter(prefix="/generate", tags=["generate"])
@@ -138,15 +138,15 @@ async def generate(
             "document_id": str(r["document_id"]),
             "chunk_id": str(r["chunk_id"]),
         }
-        for r in raw_results
+        for r in raw_results[:5]
     ]
 
     if effective_provider == "disabled":
         return GenerateResponse(
-            answer=None,
+            answer=build_extractive_summary(query_text, passages),
             refused=False,
             fallback=True,
-            disclaimer="⚠️ AI summary generation is disabled on this server. Review the retrieved passages below.",
+            disclaimer="⚠️ AI generation is disabled. This source-excerpt summary is not AI-generated.",
             passages=passages,
             provider_used="disabled",
         )
@@ -176,7 +176,12 @@ async def generate(
         answer=result["answer"],
         refused=result["refused"],
         fallback=result["fallback"],
-        disclaimer=DISCLAIMER,
+        disclaimer=(
+            "⚠️ This is a source-excerpt summary, not an AI-generated answer. "
+            "It is not legal advice. Verify all citations before relying on it."
+            if result["fallback"]
+            else DISCLAIMER
+        ),
         passages=passages,
         provider_used=effective_provider,
     )

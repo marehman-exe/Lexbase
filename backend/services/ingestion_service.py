@@ -1,8 +1,10 @@
 # ingestion_service.py — PDF validation, storage, parsing, and chunking
 
 # Standard library imports for OS paths, regex, and unique IDs
+import hashlib
 import os
 import re
+import unicodedata
 import uuid
 from pathlib import Path
 
@@ -81,6 +83,32 @@ def _clean_page_text(text: str) -> str:
     # Reduce three or more consecutive blank lines to just two
     text = re.sub(r"\n{3,}", "\n\n", text)        # collapse blank lines
     return text.strip()
+
+
+def compute_content_fingerprint(pdf_bytes: bytes) -> str | None:
+    """Hash normalized extracted text so renamed copies are recognized as duplicates."""
+    try:
+        pdf = fitz.open(stream=pdf_bytes, filetype="pdf")
+    except (fitz.FileDataError, RuntimeError, ValueError):
+        return None
+
+    try:
+        if pdf.is_encrypted:
+            return None
+        page_texts = [
+            _clean_page_text(page.get_text("text"))
+            for page in pdf
+        ]
+    except (fitz.FileDataError, RuntimeError, ValueError):
+        return None
+    finally:
+        pdf.close()
+
+    normalized_text = unicodedata.normalize("NFKC", " ".join(page_texts))
+    normalized_text = re.sub(r"\s+", " ", normalized_text).casefold().strip()
+    if not normalized_text:
+        return None
+    return hashlib.sha256(normalized_text.encode("utf-8")).hexdigest()
 
 
 # Split cleaned page text into overlapping token-bounded chunks for embedding
@@ -207,7 +235,7 @@ def validate_upload(filename: str, content: bytes, firm_doc_count: int) -> str |
 
 # ── file storage ───────────────────────────────────────────────────────────
 
-# Persist uploaded PDF bytes via the configured storage backend (local or S3)
+# Persist uploaded PDF bytes via the configured storage backend (local)
 def save_file(content: bytes, firm_id: object) -> str:
     """
     Write content under a firm-scoped server-generated UUID key.
@@ -218,7 +246,7 @@ def save_file(content: bytes, firm_id: object) -> str:
 
 # Remove a previously stored PDF object from the configured storage backend
 def delete_file(stored_filename: str, expected_firm_id: object | None = None) -> None:
-    """Remove the stored file from local disk or S3. Ignores missing files."""
+    """Remove the stored file from local disk. Ignores missing files."""
     delete_document_file(stored_filename, expected_firm_id=expected_firm_id)
 
 
@@ -284,7 +312,7 @@ def run_ingestion(document_id: str) -> None:
         repo.set_status(doc, DocumentStatus.PROCESSING)
         db.commit()
 
-        # ── open PDF from storage (local or private S3) ───────────────────
+        # ── open PDF from storage (local) ───────────────────
         try:
             pdf_bytes = read_document(doc.stored_filename, expected_firm_id=doc.firm_id)
             pdf = fitz.open(stream=pdf_bytes, filetype="pdf")

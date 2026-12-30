@@ -49,11 +49,7 @@ class GroqProvider(LLMProvider):
                 {"role": "user",   "content": user_message},
             ],
             "temperature": 0.1,   # low temperature — factual retrieval task
-            # 800 tokens — reasoning models (gpt-oss-20b) spend ~20–50 tokens on
-            # internal reasoning before emitting visible content. 500 was too tight
-            # and caused empty responses. 800 comfortably fits reasoning overhead
-            # + ## Summary + ## Key Findings + ## Sources.
-            "max_tokens":  800,
+            "max_tokens":  350,
         }
 
         # Keep track of the last error message for reporting if all retries fail

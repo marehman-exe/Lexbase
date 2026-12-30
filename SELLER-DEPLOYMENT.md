@@ -4,13 +4,13 @@ This guide is for a buyer deploying the licensed source in infrastructure they c
 
 ## Before deployment
 
-Choose the data region and hosting account, confirm applicable client-confidentiality and privacy requirements with qualified counsel, and decide whether document text may be sent to an external LLM. Keep the database and object store private. Use a private network where possible, TLS at the ingress, least-privilege cloud roles, strong unique secrets, and managed backups.
+Choose a buyer-controlled computer or server, confirm applicable client-confidentiality and privacy requirements with qualified counsel, and decide whether document text may be sent to an external LLM. Keep PostgreSQL and the upload directory private, use strong unique secrets, and maintain backups.
 
 ## Configure
 
 1. Use the supplied `.env.example` as a template; never copy a seller's real `.env` or credentials. Generate a unique `SECRET_KEY` and strong initial administrator password.
 2. Set `ENVIRONMENT=production`, exact `ALLOWED_ORIGINS`, buyer-owned `DATABASE_URL`, and the required database TLS settings for the chosen provider.
-3. Configure `DOCUMENT_STORAGE_BACKEND=s3`, a private bucket, region, prefix, encryption, and a least-privilege application identity. Use local storage only with a persistent protected volume and a tested backup plan.
+3. Keep `UPLOAD_DIR=uploads` or set it to a private persistent directory. Restrict filesystem permissions and include that directory in a tested backup plan.
 4. Select an explicitly approved LLM provider. Configure provider credentials as deployment secrets. For no external prompt/document transfer, use an appropriately secured local Ollama deployment or set `LLM_PROVIDER=disabled`.
 5. Review resource limits (`MAX_FILE_SIZE_MB`, `MAX_PAGES_PER_DOC`, `MAX_DOCS_PER_FIRM`), database pool sizing, trusted proxy CIDRs, and rate limits against the deployment.
 

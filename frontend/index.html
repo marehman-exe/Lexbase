@@ -11,12 +11,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- Page title shown in the browser tab bar. -->
     <title>LexBase</title>
-    <!-- Google Fonts: DM Sans — loaded here as a <link> so PostCSS never sees it.
-         @import url() inside CSS breaks Tailwind v4 (it expands @import "tailwindcss"
-         to ~840 lines first, pushing the Google Fonts import past CSS rules). -->
+    <script src="/theme-init.js"></script>
+    <!-- Source Serif 4 is used only for research headings and generated answers. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
     <!-- React mounts the entire single-page application into this div. -->

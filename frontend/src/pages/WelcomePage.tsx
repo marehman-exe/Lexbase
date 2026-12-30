@@ -2,12 +2,12 @@
 // Copy lives in CONTENT object at the top. Components below are typed and self-contained.
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { useTheme } from '../hooks/useTheme'
+import DropdownMenu from '../components/DropdownMenu'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CONTENT — single source of truth for all copy
 // ─────────────────────────────────────────────────────────────────────────────
-const GITHUB_URL = 'https://github.com/marehman-exe/Lexbase'
-
 const CONTENT = {
   nav: {
     links: [
@@ -18,17 +18,17 @@ const CONTENT = {
     ],
   },
   hero: {
-    eyebrow: 'Private · Multi-tenant · Open source',
+    eyebrow: 'Firm-scoped · Self-hostable · Source-cited',
     h1a: 'Find the passage.',
     h1b: 'Trace it to its source.',
-    body: 'LexBase searches your firm\'s PDF documents, ranks the most relevant passages, and links every result directly to the page it came from. No guessing. No unsupported answers.',
-    cta1: 'View on GitHub',
+    body: 'LexBase searches your firm\'s PDF documents, ranks relevant passages, and links results to their source pages. Review citations and surrounding context before relying on an answer.',
+    cta1: 'Sign in to LexBase',
     cta2: 'See how it works',
-    ctaNote: 'This is a live demo. Click "View on GitHub" to explore the source or request access.',
+    ctaNote: 'Your firm administrator creates and manages user accounts.',
     disclaimer: 'A research aid, not legal advice. Always verify against the source document.',
   },
   trust: [
-    { icon: 'lock',    heading: 'Private to your firm',    body: 'Your documents are never shared across firms. Each workspace is strictly isolated.' },
+    { icon: 'lock',    heading: 'Firm-scoped access',      body: 'Protected document access is scoped to authorized members of each firm.' },
     { icon: 'cite',    heading: 'Page-level citations',    body: 'Every result shows the document title and page number. Open the original PDF in one click.' },
     { icon: 'honest',  heading: 'Honest about gaps',       body: 'When nothing relevant is found, LexBase says so rather than generating an unsupported answer.' },
   ],
@@ -47,7 +47,7 @@ const CONTENT = {
       },
       {
         n: '02', title: 'Ask a question or enter a phrase',
-        body: 'Type a plain-English question or a legal reference such as "section 302" or "2023 SCMR 1011". LexBase runs hybrid retrieval — semantic and keyword — and returns the ten most relevant passages.',
+        body: 'Type a plain-English question or a legal reference. LexBase combines semantic and keyword retrieval and returns only passages that meet the relevance threshold.',
       },
       {
         n: '03', title: 'Review ranked passages',
@@ -55,7 +55,7 @@ const CONTENT = {
       },
       {
         n: '04', title: 'Summarise with citations (optional)',
-        body: 'Lawyers and Associates can request a short answer built only from the retrieved passages. Every claim carries a numbered citation. If the passages do not support a claim, the system does not make it.',
+        body: 'Lawyers and Associates can request an answer based on retrieved passages, with numbered citations. Check the cited passages and context before relying on generated output.',
       },
     ],
   },
@@ -63,12 +63,13 @@ const CONTENT = {
     eyebrow: 'Capabilities',
     heading: 'What LexBase does today.',
     items: [
-      { title: 'PDF ingestion',              body: 'Upload PDFs up to 25 MB, max 10 per firm. Text extracted page-by-page. Scanned (image-only) PDFs are not supported.' },
+      { title: 'PDF ingestion',              body: 'Upload up to 1,000 PDFs per firm and per batch, up to 25 MB each. Duplicate extracted content is skipped. Scanned (image-only) PDFs are not supported.' },
       { title: 'Hybrid search',              body: 'Full-text keyword search combined with vector similarity search, fused via Reciprocal Rank Fusion. Finds passages relevant to the meaning of the query.' },
       { title: 'Page-level source links',    body: 'Every passage card shows the source filename and page number. Click to open the original PDF at the exact page.' },
-      { title: 'Summary with citations',     body: 'A short answer built only from retrieved passages, with numbered inline citations. Uncited claims are suppressed. Requires Lawyer or Associate role.' },
-      { title: 'Role-based access',          body: 'Lawyer manages the firm and uploads. Associate can search and summarise. Paralegal can search and view. Each firm\'s documents are fully isolated.' },
-      { title: 'Research history',           body: 'Sessions are saved for seven days — query, results, and summary. Return to a previous session without re-running the search.' },
+      { title: 'AI answers with citations',  body: 'Lawyers and Associates can request answers using retrieved passages and numbered citations. Answers are generated and should be checked against the source.' },
+      { title: 'Role-based access',          body: 'Lawyers manage firm documents and team access. Associates can search and request answers. Paralegals can search and view passages.' },
+      { title: 'Persistent research chats',  body: 'Continue with follow-up questions, branch from answers or passages, and rename, pin, duplicate, export, or delete chats.' },
+      { title: 'Document-scoped search',     body: 'Choose a ready document from the library to limit retrieval to it; remove the scope to search the full firm library.' },
       { title: 'Query suggestions',          body: 'The search bar surfaces suggestions based on content already indexed for your firm.' },
       { title: 'Local embeddings',           body: 'Document embeddings are generated on your server using a local model. No document text is sent to a third party during indexing.' },
       { title: 'Honest no-result handling',  body: 'If no passage meets the relevance threshold, LexBase returns an empty result rather than fabricating an answer.' },
@@ -76,12 +77,12 @@ const CONTENT = {
   },
   privacy: {
     eyebrow: 'Privacy and security',
-    heading: 'Your documents stay within your firm.',
-    intro: 'LexBase is designed for organisations that cannot share client documents with third-party services.',
+    heading: 'Firm-scoped access. Deployment-controlled data.',
+    intro: 'Your deployment controls where documents and research chats are stored and which language model provider receives retrieved passages.',
     points: [
-      { title: 'Per-firm isolation',         body: 'Every firm\'s documents, embeddings, and search history are stored separately. No cross-firm data access is possible.' },
+      { title: 'Firm and owner checks',      body: 'Protected document endpoints enforce firm access; saved research chats are additionally limited to their owner.' },
       { title: 'Local embeddings',           body: 'The model that converts documents into vectors runs on your own server. Document text is not sent to any external API during indexing.' },
-      { title: 'Minimal LLM exposure',       body: 'When you use Summary with citations, only the retrieved passages — not the full documents — are sent to the language model. You control which provider is configured.' },
+      { title: 'Configured LLM provider',    body: 'When an AI answer is requested, retrieved passages are sent to the configured language model provider. Review that provider\'s terms and data handling before use.' },
       { title: 'Role-based access control',  body: 'Paralegals cannot use the summary feature. Access to documents is limited to members of the same firm.' },
       { title: 'No public sign-up',          body: 'Accounts are created by a firm administrator. There is no way for an outside party to register or access your workspace.' },
     ],
@@ -93,7 +94,7 @@ const CONTENT = {
     items: [
       'English-language documents only.',
       'Digital-text PDFs only. Scanned or image-based PDFs are rejected.',
-      'Document limit per firm is set by the operator (default: 10).',
+      'Up to 1,000 documents can be uploaded per firm and per batch.',
       'Maximum 25 MB per file.',
       'The summary feature is not available to Paralegals.',
       'LexBase does not give legal advice and does not replace professional judgment.',
@@ -138,17 +139,16 @@ const CONTENT = {
     heading: 'Your documents already contain the answer.',
     body: 'LexBase helps you find it, trace it to its source, and spend your time on analysis — not the search that precedes it.',
     cta1: 'Sign in to LexBase',
-    cta2: 'Read deployment guide',
+    cta2: 'View capabilities',
   },
   footer: {
     desc: 'Legal document research for law firms.',
     links: [
-      { label: 'GitHub',         href: GITHUB_URL },
-      { label: 'Documentation',  href: `${GITHUB_URL}#readme` },
-      { label: 'Issues',         href: `${GITHUB_URL}/issues` },
+      { label: 'How it works',   href: '#how' },
+      { label: 'Capabilities',   href: '#features' },
+      { label: 'Privacy',        href: '#privacy' },
     ],
     licence: 'Self-hosted deployment',
-    credit: '[Your Name] · [Organisation]',
   },
 } as const
 
@@ -156,34 +156,34 @@ const CONTENT = {
 // DESIGN TOKENS — mirrors index.css :root
 // ─────────────────────────────────────────────────────────────────────────────
 const C = {
-  brand:    '#0b1f33',
-  brandHov: '#183c5e',
-  accent:   '#386641',
-  accentHov:'#2e5636',
-  accentBg: '#e2eee4',
-  accentTxt:'#2a5031',   // darker than C.accent — AA on white
-  gold:     '#c58b2a',
-  goldBg:   '#fff2d8',
-  goldTxt:  '#6b4610',   // darker — AA on goldBg and on white
-  text:     '#102a43',
-  textSec:  '#34495e',
-  textMut:  '#4a5568',   // was #667085 — lifted for AA on cream bg
-  textDis:  '#6b7280',   // was #aab4ad — lifted for AA
-  border:   '#d9ddd8',
-  bg:       '#f5f3ee',
-  bgSurf:   '#ffffff',
-  bgSec:    '#f2f4f1',
-  bgElev:   '#e8ede8',
-  info:     '#1e3a5f',   // darker — AA on white
-  infoBg:   '#dce6f0',
-  error:    '#7a2d36',
-  errorBg:  '#f4e9ea',
-  n50:      '#f8fafc',
-  n200:     '#e2e8f0',
-  n400:     '#94a3b8',
-  n500:     '#64748b',
-  n700:     '#334155',   // AA on white
-  navTxt:   '#c8d8e8',   // AA on brand navy
+  brand:    'var(--color-strong)',
+  brandHov: 'var(--color-strong)',
+  accent:   'var(--color-accent)',
+  accentHov:'var(--color-accent)',
+  accentBg: 'var(--color-selected)',
+  accentTxt:'var(--color-accent)',
+  gold:     'var(--color-accent)',
+  goldBg:   'var(--color-selected)',
+  goldTxt:  'var(--color-accent)',
+  text:     'var(--color-text)',
+  textSec:  'var(--color-text)',
+  textMut:  'var(--color-muted)',
+  textDis:  'var(--color-muted)',
+  border:   'var(--color-border)',
+  bg:       'var(--color-main)',
+  bgSurf:   'var(--color-main)',
+  bgSec:    'var(--color-sidebar)',
+  bgElev:   'var(--color-selected)',
+  info:     'var(--color-accent)',
+  infoBg:   'var(--color-selected)',
+  error:    'var(--color-danger)',
+  errorBg:  'var(--color-danger-bg)',
+  n50:      'var(--color-sidebar)',
+  n200:     'var(--color-border)',
+  n400:     'var(--color-muted)',
+  n500:     'var(--color-muted)',
+  n700:     'var(--color-text)',
+  navTxt:   'var(--color-text-inverse)',
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -211,22 +211,6 @@ function IconFile({ s = 18 }: { s?: number }) {
          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
       <polyline points="14 2 14 8 20 8"/>
-    </svg>
-  )
-}
-function IconUsers({ s = 18 }: { s?: number }) {
-  return (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
-    </svg>
-  )
-}
-function IconGithub({ s = 18 }: { s?: number }) {
-  return (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
     </svg>
   )
 }
@@ -314,7 +298,7 @@ function BtnPrimary({ children, onClick, href, size = 'md' }: BtnProps) {
   const pad = size === 'lg' ? '0.875rem 2rem' : size === 'sm' ? '0.4rem 0.875rem' : '0.625rem 1.375rem'
   const fs  = size === 'lg' ? '1rem' : size === 'sm' ? '0.8rem' : '0.875rem'
   const base: React.CSSProperties = {
-    backgroundColor: C.accent, color: '#fff', padding: pad,
+    backgroundColor: C.accent, color: 'var(--color-accent-foreground)', padding: pad,
     borderRadius: '0.625rem', fontWeight: 600, fontSize: fs, lineHeight: 1.4,
     display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
     border: 'none', cursor: 'pointer', textDecoration: 'none',
@@ -341,7 +325,7 @@ function BtnGhost({ children, onClick, href, size = 'md', light = false }: BtnPr
   }
   const hov = (e: React.MouseEvent) => {
     const el = e.currentTarget as HTMLElement
-    if (light) { el.style.color = '#fff'; el.style.borderColor = 'rgba(200,216,232,0.8)' }
+    if (light) { el.style.color = 'var(--color-main)'; el.style.borderColor = 'rgba(200,216,232,0.8)' }
     else { el.style.borderColor = C.accent; el.style.color = C.accent; el.style.backgroundColor = C.accentBg }
   }
   const out = (e: React.MouseEvent) => {
@@ -369,156 +353,34 @@ function Eyebrow({ children }: { children: React.ReactNode }) {
   )
 }
 
-// Accessible tooltip — shown on hover/focus of the trigger element
-function Tooltip({ text, children }: { text: string; children: React.ReactNode }) {
-  const [show, setShow] = useState(false)
-  return (
-    <span style={{ position: 'relative', display: 'inline-flex' }}
-          onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)}
-          onFocus={() => setShow(true)} onBlur={() => setShow(false)}>
-      {children}
-      {show && (
-        <span role="tooltip"
-              style={{ position: 'absolute', bottom: 'calc(100% + 6px)', left: '50%',
-                       transform: 'translateX(-50%)', whiteSpace: 'nowrap',
-                       backgroundColor: C.brand, color: '#fff', fontSize: '0.72rem',
-                       padding: '0.3rem 0.6rem', borderRadius: '0.35rem',
-                       zIndex: 100, pointerEvents: 'none',
-                       boxShadow: '0 2px 8px rgba(0,0,0,0.18)' }}>
-          {text}
-          <span style={{ position: 'absolute', top: '100%', left: '50%',
-                         transform: 'translateX(-50%)', width: 0, height: 0,
-                         borderLeft: '5px solid transparent', borderRight: '5px solid transparent',
-                         borderTop: `5px solid ${C.brand}` }} />
-        </span>
-      )}
-    </span>
-  )
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// HERO MOCKUP — realistic case data, qualitative match labels, Sample data tag
+// PRODUCT PREVIEW — describes the real research workflow without sample results
 // ─────────────────────────────────────────────────────────────────────────────
-const MATCH_LABELS: Record<string, { label: string; tip: string; color: string; bg: string }> = {
-  strong: { label: 'Strong match', tip: 'This passage is closely relevant to your query.',       color: C.accentTxt, bg: C.accentBg },
-  good:   { label: 'Good match',   tip: 'This passage is relevant but may need verification.',   color: C.goldTxt,   bg: C.goldBg  },
-}
-
 function HeroMockup() {
-  const results = [
-    {
-      rank: '01', match: 'strong',
-      doc: 'Sarfraz Ahmad v. Ishtiaq Ahmad', page: 3,
-      text: 'The court held that the applicant failed to establish sufficient cause for the delay. No violation of natural justice was demonstrated on the facts.',
-    },
-    {
-      rank: '02', match: 'good',
-      doc: '2023 SCMR 1011', page: 7,
-      text: 'Where the grounds for dismissal are contested, the burden of proof rests with the party seeking reinstatement under the relevant statutory provision.',
-    },
+  const steps = [
+    { icon: <IconFile s={15} />, title: 'Search indexed documents', detail: 'Ask a question or enter a legal reference.' },
+    { icon: <IconSearch s={15} />, title: 'Review relevant passages', detail: 'Open each source at the cited page.' },
+    { icon: <IconScale s={15} />, title: 'Summarise with citations', detail: 'Available to Lawyers and Associates.' },
   ]
+
   return (
-    <div style={{ border: `1px solid ${C.border}`, borderRadius: '0.875rem',
-                  overflow: 'hidden', boxShadow: '0 4px 24px rgba(11,31,51,0.10)' }}>
-      {/* Window chrome */}
-      <div style={{ backgroundColor: C.brand, padding: '0.5rem 0.875rem',
-                    display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
-        {['#ef4444','#f59e0b','#22c55e'].map(c => (
-          <span key={c} aria-hidden="true"
-                style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: c, display: 'inline-block' }} />
+    <div style={{ border: `1px solid ${C.border}`, borderRadius: '0.5rem', padding: '1rem',
+                  backgroundColor: C.bgSurf }}>
+      <p style={{ color: C.textMut, fontSize: '0.7rem', fontWeight: 600, margin: '0 0 0.75rem' }}>
+        Research workflow
+      </p>
+      <div style={{ display: 'grid', gap: '0.5rem' }}>
+        {steps.map(({ icon, title, detail }) => (
+          <div key={title} style={{ display: 'flex', gap: '0.625rem', alignItems: 'flex-start',
+                                    padding: '0.625rem', border: `1px solid ${C.border}`,
+                                    borderRadius: '0.375rem', backgroundColor: C.bgSurf }}>
+            <span style={{ color: C.accent, display: 'inline-flex' }}>{icon}</span>
+            <div>
+              <p style={{ color: C.text, fontSize: '0.78rem', fontWeight: 600, margin: 0 }}>{title}</p>
+              <p style={{ color: C.textMut, fontSize: '0.7rem', margin: '0.2rem 0 0' }}>{detail}</p>
+            </div>
+          </div>
         ))}
-        <span style={{ marginLeft: '0.5rem', color: C.navTxt, fontSize: '0.72rem' }}>LexBase · Legal Research</span>
-        {/* Sample data label */}
-        <span style={{ marginLeft: 'auto', fontSize: '0.62rem', color: C.n400,
-                       backgroundColor: 'rgba(255,255,255,0.08)', padding: '0.15rem 0.5rem',
-                       borderRadius: '999px' }}>
-          Sample data
-        </span>
-      </div>
-      {/* App shell */}
-      <div style={{ display: 'flex', backgroundColor: C.bg }}>
-        {/* Mini sidebar */}
-        <div style={{ backgroundColor: C.brand, width: 44, display: 'flex', flexDirection: 'column',
-                      alignItems: 'center', padding: '0.75rem 0', gap: '1rem', flexShrink: 0 }}>
-          <span style={{ color: C.gold }}><IconScale s={15} /></span>
-          <span style={{ color: '#fff',  opacity: 0.9 }}><IconSearch s={13} /></span>
-          <span style={{ color: C.n400 }}><IconFile s={13} /></span>
-          <span style={{ color: C.n400 }}><IconUsers s={13} /></span>
-        </div>
-        {/* Main content */}
-        <div style={{ flex: 1, padding: '0.875rem', overflow: 'hidden' }}>
-          <p style={{ fontSize: '0.6rem', fontWeight: 700, color: C.textMut,
-                      textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.5rem' }}>
-            Legal Research
-          </p>
-          {/* Search bar */}
-          <div style={{ backgroundColor: C.bgSurf, border: `1.5px solid ${C.gold}`,
-                        borderRadius: '0.5rem', padding: '0.4rem 0.625rem',
-                        display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.625rem',
-                        boxShadow: `0 0 0 3px rgba(197,139,42,0.08)` }}>
-            <span style={{ color: C.textMut, flexShrink: 0 }}><IconSearch s={12} /></span>
-            <span style={{ fontSize: '0.72rem', color: C.text, flex: 1,
-                           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              What are the grounds for dismissal of this petition?
-            </span>
-            <span style={{ backgroundColor: C.accent, color: '#fff', borderRadius: '0.3rem',
-                           padding: '0.175rem 0.5rem', fontSize: '0.62rem', fontWeight: 600, flexShrink: 0 }}>
-              Search
-            </span>
-          </div>
-          {/* Results */}
-          {results.map(({ rank, match, doc, page, text }) => {
-            const m = MATCH_LABELS[match]
-            return (
-              <div key={rank} style={{ backgroundColor: C.bgSurf, border: `1px solid ${C.border}`,
-                                       borderRadius: '0.5rem', padding: '0.5rem 0.625rem',
-                                       marginBottom: '0.375rem', display: 'flex', gap: '0.4rem' }}>
-                <div style={{ backgroundColor: match === 'strong' ? C.accentBg : C.infoBg,
-                              color: match === 'strong' ? C.accentTxt : C.info,
-                              width: 22, height: 22, borderRadius: '0.3rem', flexShrink: 0,
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              fontSize: '0.58rem', fontWeight: 700 }}>
-                  {rank}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', gap: '0.3rem', marginBottom: '0.2rem',
-                                alignItems: 'center', flexWrap: 'wrap' }}>
-                    {/* Qualitative match label with accessible tooltip */}
-                    <Tooltip text={m.tip}>
-                      <span tabIndex={0} style={{ fontSize: '0.6rem', fontWeight: 700, color: m.color,
-                                  backgroundColor: m.bg, borderRadius: '999px',
-                                  padding: '0.1rem 0.45rem', cursor: 'default',
-                                  outline: 'none' }}>
-                        {m.label}
-                      </span>
-                    </Tooltip>
-                    <span style={{ fontSize: '0.6rem', color: C.textDis, marginLeft: 'auto',
-                                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                                   maxWidth: '60%' }}>
-                      {doc} · p.{page}
-                    </span>
-                  </div>
-                  <p style={{ fontSize: '0.68rem', color: C.textSec, lineHeight: 1.45, margin: 0,
-                               overflow: 'hidden', display: '-webkit-box',
-                               WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-                    {text}
-                  </p>
-                </div>
-              </div>
-            )
-          })}
-          {/* Summary strip */}
-          <div style={{ backgroundColor: C.bgElev, border: `1px solid ${C.accentBg}`,
-                        borderRadius: '0.5rem', padding: '0.4rem 0.625rem',
-                        display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <span style={{ fontSize: '0.64rem', color: C.accentTxt, fontWeight: 600 }}>
-              Summary with citations
-            </span>
-            <span style={{ fontSize: '0.6rem', color: C.textMut, marginLeft: 'auto' }}>
-              inline citations · verify before use
-            </span>
-          </div>
-        </div>
       </div>
     </div>
   )
@@ -528,107 +390,50 @@ function HeroMockup() {
 // SLIDESHOW — 5-beat narrative (Why built section)
 // ─────────────────────────────────────────────────────────────────────────────
 function CitationVisual() {
-  return (
-    <div style={{ backgroundColor: C.bgSurf, borderRadius: '0.75rem',
-                  border: `1px solid ${C.border}`, padding: '1rem' }}>
-      <p style={{ fontSize: '0.65rem', fontWeight: 700, color: C.textMut,
-                  textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.625rem' }}>
-        Summary with citations
-      </p>
-      <div style={{ backgroundColor: C.bgSec, borderRadius: '0.45rem', padding: '0.75rem',
-                    border: `1px solid ${C.border}`, marginBottom: '0.5rem' }}>
-        <p style={{ fontSize: '0.72rem', color: C.textSec, lineHeight: 1.65, margin: 0 }}>
-          The petition was dismissed as the applicant failed to establish sufficient cause{' '}
-          <span style={{ backgroundColor: C.gold, color: C.brand, borderRadius: '0.25rem',
-                         padding: '0.05rem 0.3rem', fontSize: '0.6rem', fontWeight: 700 }}>[1]</span>
-          {' '}and no violation of natural justice was found on the facts{' '}
-          <span style={{ backgroundColor: C.gold, color: C.brand, borderRadius: '0.25rem',
-                         padding: '0.05rem 0.3rem', fontSize: '0.6rem', fontWeight: 700 }}>[2]</span>.
-        </p>
-      </div>
-      <div style={{ padding: '0.5rem 0.625rem', backgroundColor: C.bgSurf,
-                    border: `1px solid ${C.border}`, borderRadius: '0.45rem' }}>
-        <p style={{ fontSize: '0.6rem', fontWeight: 700, color: C.textMut,
-                    textTransform: 'uppercase', margin: '0 0 0.25rem' }}>Sources</p>
-        {['[1] Sarfraz Ahmad v. Ishtiaq Ahmad, p.3', '[2] 2023 SCMR 1011, p.7'].map(s => (
-          <p key={s} style={{ fontSize: '0.68rem', color: C.accentTxt, margin: '0 0 0.1rem',
-                              textDecoration: 'underline' }}>{s}</p>
-        ))}
-      </div>
-    </div>
-  )
+  return <ProcessVisual title="Source-backed summaries" steps={[
+    'Claims in the summary use numbered citations.',
+    'Each citation points to a retrieved passage.',
+    'Open the source document to verify its context.',
+  ]} />
 }
 
 function ContextVisual() {
-  return (
-    <div style={{ backgroundColor: C.bgSurf, borderRadius: '0.75rem',
-                  border: `1px solid ${C.border}`, padding: '1rem' }}>
-      <p style={{ fontSize: '0.65rem', fontWeight: 700, color: C.textMut,
-                  textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.625rem' }}>
-        Finding a passage vs. finding an answer
-      </p>
-      {[
-        { label: 'Ctrl+F', q: '"grounds for dismissal"',          hit: '0 exact matches',    ok: false },
-        { label: 'LexBase', q: 'What are the grounds for dismissal?', hit: '3 relevant passages', ok: true  },
-      ].map(({ label, q, hit, ok }) => (
-        <div key={label} style={{ padding: '0.625rem', borderRadius: '0.4rem', marginBottom: '0.4rem',
-                                  backgroundColor: ok ? C.bgElev : C.bgSec,
-                                  border: `1px solid ${ok ? '#b8d4bc' : C.border}` }}>
-          <p style={{ fontSize: '0.6rem', fontWeight: 700, textTransform: 'uppercase',
-                      letterSpacing: '0.05em', margin: '0 0 0.25rem',
-                      color: ok ? C.accentTxt : C.textMut }}>{label}</p>
-          <p style={{ fontSize: '0.72rem', color: C.textSec, margin: '0 0 0.25rem',
-                      fontStyle: 'italic' }}>"{q}"</p>
-          <p style={{ fontSize: '0.68rem', fontWeight: 600, margin: 0,
-                      color: ok ? C.accentTxt : C.error }}>{ok ? 'Found' : 'No match'} — {hit}</p>
-        </div>
-      ))}
-    </div>
-  )
+  return <ProcessVisual title="Relevance, not just matching words" steps={[
+    'Search by plain-language question or legal reference.',
+    'Combine semantic similarity with keyword retrieval.',
+    'Review ranked passages and their source pages.',
+  ]} />
 }
 
 function DocumentQueueVisual() {
+  return <ProcessVisual title="From upload to research" steps={[
+    'Upload searchable PDF documents to your firm workspace.',
+    'LexBase extracts and indexes document text.',
+    'Search results link back to the matching source page.',
+  ]} />
+}
+
+function ProcessVisual({ title, steps }: { title: string; steps: string[] }) {
   return (
-    <div style={{ backgroundColor: C.bgSurf, borderRadius: '0.75rem',
-                  border: `1px solid ${C.border}`, padding: '1rem' }}>
-      <p style={{ fontSize: '0.65rem', fontWeight: 700, color: C.textMut,
-                  textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.625rem' }}>
-        Manual document search
+    <div style={{ backgroundColor: C.bgSurf, border: `1px solid ${C.border}`,
+                  borderRadius: '0.5rem', padding: '1rem' }}>
+      <p style={{ color: C.textMut, fontSize: '0.7rem', fontWeight: 600, margin: '0 0 0.75rem' }}>
+        {title}
       </p>
-      {[
-        { name: 'CR.P 521 2024.pdf',    pages: 42, active: true  },
-        { name: 'Order April 2024.pdf', pages: 18, active: false },
-        { name: 'Petition 2023.pdf',    pages: 67, active: false },
-      ].map(({ name, pages, active }) => (
-        <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem',
-                                 padding: '0.4rem 0.5rem', borderRadius: '0.375rem', marginBottom: '0.25rem',
-                                 backgroundColor: active ? C.bgElev : 'transparent',
-                                 border: `1px solid ${active ? '#b8d4bc' : C.border}` }}>
-          <span style={{ color: active ? C.accentTxt : C.textDis, flexShrink: 0 }}><IconFile s={13} /></span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ fontSize: '0.68rem', fontWeight: 600, color: C.text, margin: 0,
-                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</p>
-            <p style={{ fontSize: '0.6rem', color: C.textMut, margin: 0 }}>{pages} pages</p>
-          </div>
-          <span style={{ fontSize: '0.6rem', fontWeight: 700,
-                         color: active ? C.accentTxt : C.textDis,
-                         backgroundColor: active ? C.accentBg : C.bgSec,
-                         borderRadius: '999px', padding: '0.1rem 0.4rem', flexShrink: 0 }}>
-            {active ? 'Searching' : 'Queued'}
-          </span>
-        </div>
-      ))}
-      <div style={{ marginTop: '0.5rem', padding: '0.4rem 0.5rem', backgroundColor: C.goldBg,
-                    borderRadius: '0.375rem', border: `1px solid #e8d09a` }}>
-        <p style={{ fontSize: '0.64rem', color: C.goldTxt, margin: 0 }}>
-          Estimated 25–40 minutes to search 3 documents manually
-        </p>
-      </div>
+      <ol style={{ display: 'grid', gap: '0.5rem', listStyle: 'none', margin: 0, padding: 0 }}>
+        {steps.map(step => (
+          <li key={step} style={{ backgroundColor: C.bgSurf, border: `1px solid ${C.border}`,
+                                  borderRadius: '0.375rem', color: C.text,
+                                  fontSize: '0.75rem', padding: '0.625rem' }}>
+            {step}
+          </li>
+        ))}
+      </ol>
     </div>
   )
 }
 
-function RepoVisual({ onAccess }: { onAccess: () => void }) {
+function AccessVisual({ onAccess }: { onAccess: () => void }) {
   return (
     <div style={{ backgroundColor: C.brand, borderRadius: '0.75rem', padding: '1.25rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.875rem' }}>
@@ -637,25 +442,25 @@ function RepoVisual({ onAccess }: { onAccess: () => void }) {
           <IconScale s={15} />
         </div>
         <div>
-          <p style={{ fontWeight: 700, fontSize: '0.8rem', color: '#fff', margin: 0 }}>marehman-exe / Lexbase</p>
-          <p style={{ color: C.n400, fontSize: '0.68rem', margin: 0 }}>github.com · MIT licence</p>
+          <p style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--color-text-inverse)', margin: 0 }}>LexBase research workspace</p>
+          <p style={{ color: C.n400, fontSize: '0.68rem', margin: 0 }}>Sign in through your firm</p>
         </div>
       </div>
       {[
-        { dot: C.accent,    t: 'FastAPI + Python 3.12 backend'  },
-        { dot: '#60a5fa',   t: 'React 19 + TypeScript frontend' },
-        { dot: C.gold,      t: 'Hybrid vector + keyword search' },
-        { dot: '#f87171',   t: 'Pluggable LLM provider'         },
-      ].map(({ dot, t }) => (
+        'FastAPI + Python backend',
+        'React + TypeScript frontend',
+        'Hybrid vector + keyword search',
+        'Pluggable LLM provider',
+      ].map(t => (
         <div key={t} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.3rem' }}>
-          <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: dot,
+          <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: C.accent,
                          display: 'inline-block', flexShrink: 0 }} />
           <span style={{ fontSize: '0.72rem', color: C.navTxt }}>{t}</span>
         </div>
       ))}
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '1rem' }}>
-        <BtnPrimary size="sm" onClick={onAccess}>Request access</BtnPrimary>
-        <BtnGhost size="sm" light href={GITHUB_URL}><IconGithub s={12} /> View source</BtnGhost>
+        <BtnPrimary size="sm" onClick={onAccess}>Sign in</BtnPrimary>
+        <BtnGhost size="sm" light href="#features">View capabilities</BtnGhost>
       </div>
     </div>
   )
@@ -695,16 +500,16 @@ const BEATS: Beat[] = [
   {
     n: '04', label: 'The proof',
     h:    'Every summary in LexBase has a traceable source.',
-    sub:  'Inline citations. Original PDF access. No unsupported claims.',
-    body: 'When you use Summary with citations, the answer includes numbered inline citations. Each [N] maps to a specific retrieved passage. If a claim cannot be supported by the passages, the system does not make it. The answer is a starting point for judgment — not a replacement for it.',
+    sub:  'Inline citations. Original PDF access. Verify generated answers.',
+    body: 'When you request an AI answer, it includes numbered citations to retrieved passages. Review each cited passage and surrounding context; generated answers can be inaccurate and are not a replacement for professional judgment.',
     visual: () => <CitationVisual />,
   },
   {
     n: '05', label: 'Next steps',
-    h:    'Request access, or read the source code first.',
-    sub:  'Open source · MIT licence · github.com/marehman-exe/Lexbase',
-    body: 'LexBase is publicly available on GitHub — the full backend, frontend, search pipeline, and document ingestion are all in the open. Request access through your firm administrator, or review the implementation before committing.',
-    visual: (onAccess) => <RepoVisual onAccess={onAccess} />,
+    h:    'Sign in through your firm.',
+    sub:  'Private accounts · firm-managed access',
+    body: 'A firm administrator creates and manages accounts. Use the deployment guide to configure your own instance, or request access from your administrator.',
+    visual: (onAccess) => <AccessVisual onAccess={onAccess} />,
   },
 ]
 
@@ -713,7 +518,9 @@ const BEATS: Beat[] = [
 // ─────────────────────────────────────────────────────────────────────────────
 function NarrativeSlideshow({ onAccess }: { onAccess: () => void }) {
   const [cur, setCur]         = useState(0)
-  const [prefRed, setPrefRed] = useState(false)
+  const [prefRed, setPrefRed] = useState(() =>
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
   const [visible, setVisible] = useState(true)
   const timerRef              = useRef<ReturnType<typeof setInterval> | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -722,7 +529,6 @@ function NarrativeSlideshow({ onAccess }: { onAccess: () => void }) {
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    setPrefRed(mq.matches)
     const h = (e: MediaQueryListEvent) => setPrefRed(e.matches)
     mq.addEventListener('change', h)
     return () => mq.removeEventListener('change', h)
@@ -753,6 +559,10 @@ function NarrativeSlideshow({ onAccess }: { onAccess: () => void }) {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLElement
+        && e.target.closest('input, select, textarea, button, a, [contenteditable="true"]')
+      ) return
       if (e.key === 'ArrowLeft') prev()
       if (e.key === 'ArrowRight') next()
     }
@@ -822,7 +632,7 @@ function NarrativeSlideshow({ onAccess }: { onAccess: () => void }) {
               </p>
               {cur === count - 1 && (
                 <div style={{ marginTop: '1.25rem', display: 'flex', gap: '0.625rem', flexWrap: 'wrap' }}>
-                  <BtnPrimary onClick={onAccess} size="md">Request access</BtnPrimary>
+                  <BtnPrimary onClick={onAccess} size="md">Sign in</BtnPrimary>
                 </div>
               )}
             </div>
@@ -912,6 +722,19 @@ function FAQItem({ q, a }: { q: string; a: string }) {
 // ─────────────────────────────────────────────────────────────────────────────
 export default function WelcomePage() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const mobileMenuButton = useRef<HTMLButtonElement>(null)
+  const { preference: themePreference, setPreference: setThemePreference } = useTheme()
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      window.requestAnimationFrame(() => mobileMenuButton.current?.focus())
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [menuOpen])
 
   useEffect(() => {
     const h = () => { if (window.innerWidth >= 768) setMenuOpen(false) }
@@ -926,7 +749,7 @@ export default function WelcomePage() {
   }
 
   return (
-    <div style={{ fontFamily: '"DM Sans", system-ui, sans-serif',
+    <div style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif',
                   backgroundColor: C.bg, color: C.text, overflowX: 'hidden' }}>
 
       {/* ── HEADER ─────────────────────────────────────────────────────────── */}
@@ -941,7 +764,7 @@ export default function WelcomePage() {
                           borderRadius: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <IconScale s={15} />
             </div>
-            <span style={{ color: '#fff', fontWeight: 700, fontSize: '0.9rem', letterSpacing: '-0.01em' }}>
+            <span style={{ color: 'var(--color-text-inverse)', fontWeight: 700, fontSize: '0.9rem', letterSpacing: '-0.01em' }}>
               LexBase
             </span>
           </a>
@@ -954,25 +777,41 @@ export default function WelcomePage() {
                  style={{ color: C.navTxt, fontSize: '0.83rem', fontWeight: 500,
                           padding: '0.375rem 0.625rem', borderRadius: '0.4rem',
                           textDecoration: 'none', transition: 'color 0.15s' }}
-                 onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = '#fff' }}
+                 onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = 'var(--color-main)' }}
                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = C.navTxt }}>
                 {label}
               </a>
             ))}
-            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer"
-                    style={{ marginLeft: '0.375rem', backgroundColor: C.accent, color: '#fff',
+            <DropdownMenu
+              ariaLabel="Theme preference"
+              value={themePreference}
+              onChange={value => {
+                if (value === 'system' || value === 'light' || value === 'dark') {
+                  setThemePreference(value)
+                }
+              }}
+              trigger={null}
+              items={[
+                { value: 'system', label: 'System' },
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+              ]}
+            />
+            <a href="/login"
+                    style={{ marginLeft: '0.375rem', backgroundColor: C.accent, color: 'var(--color-accent-foreground)',
                              border: 'none', borderRadius: '0.5rem', padding: '0.4rem 0.875rem',
                              fontSize: '0.83rem', fontWeight: 600, cursor: 'pointer',
                              transition: 'background-color 0.15s', fontFamily: 'inherit',
                              textDecoration: 'none', display: 'inline-block' }}
                     onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = C.accentHov }}
                     onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = C.accent }}>
-              Request access
+              Sign in
             </a>
           </nav>
 
           {/* Mobile burger */}
           <button type="button" onClick={() => setMenuOpen(v => !v)}
+                  ref={mobileMenuButton}
                   aria-label="Toggle navigation" aria-expanded={menuOpen}
                   className="lx-nav-mob"
                   style={{ background: 'none', border: 'none', color: C.navTxt,
@@ -994,13 +833,30 @@ export default function WelcomePage() {
                 {label}
               </a>
             ))}
-            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer"
+            <DropdownMenu
+              ariaLabel="Theme preference"
+              value={themePreference}
+              onChange={value => {
+                if (value === 'system' || value === 'light' || value === 'dark') {
+                  setThemePreference(value)
+                }
+              }}
+              rootClassName="w-full"
+              triggerClassName="mt-3 w-full"
+              trigger={null}
+              items={[
+                { value: 'system', label: 'System' },
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+              ]}
+            />
+            <a href="/login"
                     onClick={() => setMenuOpen(false)}
                     style={{ marginTop: '0.875rem', display: 'block', textAlign: 'center',
-                             backgroundColor: C.accent, color: '#fff', borderRadius: '0.625rem',
+                             backgroundColor: C.accent, color: 'var(--color-accent-foreground)', borderRadius: '0.625rem',
                              padding: '0.75rem', fontSize: '0.92rem', fontWeight: 600,
                              cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'none' }}>
-              Request access
+              Sign in
             </a>
           </div>
         )}
@@ -1015,7 +871,7 @@ export default function WelcomePage() {
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
                           backgroundColor: C.accentBg, color: C.accentTxt, borderRadius: '999px',
                           padding: '0.25rem 0.75rem', fontSize: '0.7rem', fontWeight: 600,
-                          marginBottom: '1.5rem', border: `1px solid #b8d4bc` }}>
+                          marginBottom: '1.5rem', border: `1px solid var(--color-border)` }}>
               <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%',
                          backgroundColor: C.accent, display: 'inline-block' }} />
               {CONTENT.hero.eyebrow}
@@ -1032,7 +888,7 @@ export default function WelcomePage() {
             </p>
 
             <div style={{ display: 'flex', gap: '0.625rem', flexWrap: 'wrap', marginBottom: '0.875rem' }}>
-              <BtnPrimary href="/login" size="lg">Sign in to LexBase</BtnPrimary>
+              <BtnPrimary href="/login" size="lg">{CONTENT.hero.cta1}</BtnPrimary>
               <BtnGhost href="#how" size="lg">{CONTENT.hero.cta2}</BtnGhost>
             </div>
 
@@ -1042,9 +898,9 @@ export default function WelcomePage() {
 
             {/* Disclaimer */}
             <div style={{ display: 'inline-flex', alignItems: 'flex-start', gap: '0.5rem',
-                          backgroundColor: C.goldBg, border: `1px solid #e5cc88`,
+                          backgroundColor: C.goldBg, border: `1px solid var(--color-border)`,
                           borderRadius: '0.5rem', padding: '0.5rem 0.75rem', maxWidth: 480 }}>
-              <span aria-hidden="true" style={{ fontSize: '0.8rem', lineHeight: 1.5 }}>⚠</span>
+              <span style={{ fontSize: '0.7rem', fontWeight: 700, lineHeight: 1.5 }}>Note</span>
               <p style={{ fontSize: '0.78rem', color: C.goldTxt, lineHeight: 1.5, margin: 0 }}>
                 {CONTENT.hero.disclaimer}
               </p>
@@ -1181,7 +1037,7 @@ export default function WelcomePage() {
                         margin: '0 0 1.5rem' }}>
               {CONTENT.privacy.intro}
             </p>
-            <div style={{ backgroundColor: C.goldBg, border: `1px solid #e5cc88`,
+            <div style={{ backgroundColor: C.goldBg, border: `1px solid var(--color-border)`,
                           borderRadius: '0.5rem', padding: '0.75rem 1rem' }}>
               <p style={{ fontSize: '0.8rem', color: C.goldTxt, lineHeight: 1.65, margin: 0 }}>
                 {CONTENT.privacy.note}
@@ -1241,11 +1097,7 @@ export default function WelcomePage() {
               {CONTENT.faq.heading}
             </h2>
             <p style={{ fontSize: '0.875rem', color: C.textMut, lineHeight: 1.72 }}>
-              More detail in the{' '}
-              <a href={`${GITHUB_URL}#readme`} target="_blank" rel="noopener noreferrer"
-                 style={{ color: C.accentTxt, fontWeight: 600, textDecoration: 'underline' }}>
-                README
-              </a>.
+              Explore the workflow, capabilities, and privacy details below.
             </p>
           </div>
           <div>
@@ -1260,7 +1112,7 @@ export default function WelcomePage() {
       <section aria-label="Get started"
                className="lx-px" style={{ backgroundColor: C.brand, paddingTop: '5rem', paddingBottom: '5rem' }}>
         <div className="lx-inner" style={{ textAlign: 'center', maxWidth: 600 }}>
-          <h2 style={{ fontSize: 'clamp(1.5rem, 3.5vw, 2.2rem)', fontWeight: 700, color: '#fff',
+          <h2 style={{ fontSize: 'clamp(1.5rem, 3.5vw, 2.2rem)', fontWeight: 700, color: 'var(--color-text-inverse)',
                        lineHeight: 1.2, letterSpacing: '-0.02em', margin: '0 0 1rem' }}>
             {CONTENT.cta.heading}
           </h2>
@@ -1269,7 +1121,7 @@ export default function WelcomePage() {
           </p>
           <div style={{ display: 'flex', gap: '0.625rem', justifyContent: 'center', flexWrap: 'wrap' }}>
             <BtnPrimary href="/login" size="lg">{CONTENT.cta.cta1}</BtnPrimary>
-            <BtnGhost href="/" light size="lg">
+            <BtnGhost href="#features" light size="lg">
               {CONTENT.cta.cta2}
             </BtnGhost>
           </div>
@@ -1289,7 +1141,7 @@ export default function WelcomePage() {
                           borderRadius: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <IconScale s={12} />
             </div>
-            <span style={{ color: '#fff', fontWeight: 600, fontSize: '0.85rem' }}>LexBase</span>
+            <span style={{ color: 'var(--color-text-inverse)', fontWeight: 600, fontSize: '0.85rem' }}>LexBase</span>
             <span style={{ color: C.n400, fontSize: '0.78rem' }}>· {CONTENT.footer.desc}</span>
           </div>
           {/* Links */}
@@ -1303,15 +1155,9 @@ export default function WelcomePage() {
               </a>
             ))}
           </div>
-          {/* Licence + credit */}
+          {/* Deployment model */}
           <p style={{ color: C.n400, fontSize: '0.76rem', margin: 0 }}>
-            {CONTENT.footer.licence} ·{' '}
-            <a href="https://github.com/marehman-exe" target="_blank" rel="noopener noreferrer"
-               style={{ color: C.n400, textDecoration: 'none' }}
-               onMouseEnter={e => { (e.currentTarget as HTMLElement).style.color = C.navTxt }}
-               onMouseLeave={e => { (e.currentTarget as HTMLElement).style.color = C.n400 }}>
-              {CONTENT.footer.credit}
-            </a>
+            {CONTENT.footer.licence}
           </p>
         </div>
       </footer>
@@ -1392,7 +1238,7 @@ export default function WelcomePage() {
 
         /* Focus rings */
         button:focus-visible, a:focus-visible {
-          outline: 2px solid #386641 !important;
+          outline: 2px solid var(--color-accent) !important;
           outline-offset: 2px;
         }
 

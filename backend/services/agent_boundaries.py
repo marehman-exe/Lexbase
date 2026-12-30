@@ -5,7 +5,7 @@ Design principles:
 - Authorization and firm_id tenant scoping live strictly in server-side Python,
   never in agent prompts or model-supplied arguments.
 - Agents receive narrow, typed tools (search, document metadata, citation lookup),
-  never raw SQLAlchemy sessions, DB credentials, S3 keys/buckets, shell, or IAM creds.
+  never raw SQLAlchemy sessions, database credentials, storage keys, or shell access.
 - Every retrieved passage and tool output is marked untrusted data.
 - Step, tool-call, token, cost, and time budgets are enforced per execution context.
 - Consequential actions (uploads, deletes, user management, external sharing)

@@ -25,7 +25,7 @@ services:
       - key: GROQ_MODEL
         value: qwen/qwen3.8-27b
       - key: SUPER_ADMIN_EMAIL
-        value: admin@lexbase.internal
+        sync: false
       - key: SUPER_ADMIN_PASSWORD
         sync: false                          # set manually in Render dashboard
 

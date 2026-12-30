@@ -58,7 +58,7 @@ export default function LoginPage() {
     // Full-screen centred container with the app background colour
     <div
       className="min-h-screen flex items-center justify-center p-4"
-      style={{ backgroundColor: '#f5f3ee' }}
+      style={{ backgroundColor: 'var(--color-main)' }}
     >
       {/* Narrow card column that holds the brand and the form */}
       <div className="w-full max-w-sm">
@@ -66,22 +66,22 @@ export default function LoginPage() {
         {/* Navy logo square with the gold scales icon and app name */}
         <div className="text-center mb-8">
           <div className="inline-flex h-14 w-14 rounded-2xl items-center justify-center shadow-lg mb-4"
-               style={{ backgroundColor: '#0b1f33' }}>
+               style={{ backgroundColor: 'var(--color-strong)' }}>
             {/* Scales of justice SVG icon in brand gold colour */}
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#c58b2a"
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)"
                  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 3v18M5 6l-2 8h4L5 6zM19 6l-2 8h4L19 6z"/>
               <path d="M3 20h18"/>
             </svg>
           </div>
-          <h1 className="text-2xl font-semibold" style={{ color: '#102a43' }}>LexBase</h1>
-          <p className="mt-1 text-sm" style={{ color: '#667085' }}>Legal Knowledge Assistant</p>
+          <h1 className="text-2xl font-semibold" style={{ color: 'var(--color-text)' }}>LexBase</h1>
+          <p className="mt-1 text-sm" style={{ color: 'var(--color-muted)' }}>Legal Knowledge Assistant</p>
         </div>
 
         {/* Card */}
         {/* White rounded card containing the sign-in form */}
-        <div className="rounded-3xl border bg-white p-8" style={{ borderColor: '#d9ddd8' }}>
-          <h2 className="text-lg font-semibold mb-6" style={{ color: '#102a43' }}>
+        <div className="rounded-3xl border bg-white p-8" style={{ borderColor: 'var(--color-border)' }}>
+          <h2 className="text-lg font-semibold mb-6" style={{ color: 'var(--color-text)' }}>
             Sign in to your workspace
           </h2>
 
@@ -89,59 +89,60 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             {/* Email address input field with gold focus ring */}
             <div>
-              <label className="block text-sm font-semibold mb-1.5" style={{ color: '#102a43' }}>
+              <label htmlFor="login-email" className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--color-text)' }}>
                 Email address
               </label>
               <input
+                id="login-email"
                 type="email"
                 required
                 autoComplete="email"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 className="w-full rounded-xl border py-3 px-4 text-sm focus:outline-none"
-                style={{ borderColor: '#cfd6d1', backgroundColor: '#fbfcfa', color: '#102a43' }}
+                style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-main)', color: 'var(--color-text)' }}
                 // Show gold outline ring when the user clicks into this field
                 onFocus={e => {
-                  e.currentTarget.style.boxShadow = '0 0 0 2px #c58b2a'
-                  e.currentTarget.style.borderColor = '#c58b2a'
+                  e.currentTarget.style.boxShadow = '0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent)'
+                  e.currentTarget.style.borderColor = 'var(--color-accent)'
                 }}
                 // Remove the gold ring when the user moves to another element
                 onBlur={e => {
                   e.currentTarget.style.boxShadow = 'none'
-                  e.currentTarget.style.borderColor = '#cfd6d1'
+                  e.currentTarget.style.borderColor = 'var(--color-border)'
                 }}
               />
             </div>
 
             {/* Password input field with show/hide toggle eye button */}
             <div>
-              <label className="block text-sm font-semibold mb-1.5" style={{ color: '#102a43' }}>
+              <label htmlFor="login-password" className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--color-text)' }}>
                 Password
               </label>
               <div className="relative">
                 <input
+                  id="login-password"
                   type={showPw ? 'text' : 'password'}
                   required
                   autoComplete="current-password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   className="w-full rounded-xl border py-3 pl-4 pr-11 text-sm focus:outline-none"
-                  style={{ borderColor: '#cfd6d1', backgroundColor: '#fbfcfa', color: '#102a43' }}
+                  style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-main)', color: 'var(--color-text)' }}
                   onFocus={e => {
-                    e.currentTarget.style.boxShadow = '0 0 0 2px #c58b2a'
-                    e.currentTarget.style.borderColor = '#c58b2a'
+                    e.currentTarget.style.boxShadow = '0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent)'
+                    e.currentTarget.style.borderColor = 'var(--color-accent)'
                   }}
                   onBlur={e => {
                     e.currentTarget.style.boxShadow = 'none'
-                    e.currentTarget.style.borderColor = '#cfd6d1'
+                    e.currentTarget.style.borderColor = 'var(--color-border)'
                   }}
                 />
                 {/* Eye toggle button — sits inside the input on the right */}
                 <button
                   type="button"
                   onClick={() => setShowPw(v => !v)}
-                  className="absolute inset-y-0 right-3 flex items-center text-gray-400 hover:text-gray-600"
-                  tabIndex={-1}
+                  className="absolute inset-y-0 right-3 flex items-center text-[var(--color-muted)] hover:text-[var(--color-text)]"
                   aria-label={showPw ? 'Hide password' : 'Show password'}
                 >
                   {showPw ? (
@@ -167,7 +168,8 @@ export default function LoginPage() {
             {/* Red error banner — only shown when the login attempt failed */}
             {error && (
               <div className="rounded-xl px-4 py-3 text-sm font-semibold"
-                   style={{ backgroundColor: '#f4e9ea', color: '#8c3b45' }}>
+                   role="alert"
+                   style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
                 {error}
               </div>
             )}
@@ -178,12 +180,12 @@ export default function LoginPage() {
               disabled={loading || !email || !password}
               className="w-full rounded-xl py-3.5 text-sm font-bold text-white
                          disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              style={{ backgroundColor: '#386641' }}
+              style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-accent-foreground)' }}
               // Darken the button on hover to provide visual hover feedback
               onMouseEnter={e => {
-                if (!loading) (e.currentTarget as HTMLElement).style.backgroundColor = '#2e5636'
+                if (!loading) (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-accent)'
               }}
-              onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#386641'}
+              onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-accent)'}
             >
               {/* Show spinner text while the request is in flight */}
               {loading ? 'Signing in…' : 'Sign in'}
@@ -192,7 +194,7 @@ export default function LoginPage() {
         </div>
 
         {/* Footnote reminding users that credentials come from their admin */}
-        <p className="text-center text-xs mt-6" style={{ color: '#aab4ad' }}>
+        <p className="text-center text-xs mt-6" style={{ color: 'var(--color-muted)' }}>
           Your credentials are managed by your firm administrator.
         </p>
       </div>

@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 // The shared axios instance that authenticates requests with the stored token
 import api from '../lib/api'
+import DropdownMenu from '../components/DropdownMenu'
 
 // Shape of a team member record returned by the backend list endpoint
 interface MemberOut {
@@ -32,15 +33,15 @@ const ROLE_LABELS: Record<string, string> = {
 
 // Maps each role to the background and text colours used in its badge
 const ROLE_BADGE: Record<string, { bg: string; color: string }> = {
-  associate: { bg: '#e8edf1', color: '#274c77' },
-  paralegal: { bg: '#f4e9ea', color: '#8c3b45' },
+  associate: { bg: 'var(--color-selected)', color: 'var(--color-accent)' },
+  paralegal: { bg: 'var(--color-danger-bg)', color: 'var(--color-danger)' },
 }
 
 // Shared Tailwind class string for all text inputs on this page
 const inputCls = "w-full rounded-xl border py-3 px-4 text-sm focus:outline-none"
 // Shared inline style object for all text inputs on this page
 const inputStyle: React.CSSProperties = {
-  borderColor: '#cfd6d1', backgroundColor: '#fbfcfa', color: '#102a43',
+  borderColor: 'var(--color-border)', backgroundColor: 'var(--color-main)', color: 'var(--color-text)',
 }
 
 // Main page component for managing the lawyer's firm team
@@ -56,7 +57,11 @@ export default function TeamPage() {
   const [error,   setError]   = useState('')
 
   // Fetch the firm's current team member list from the backend on mount
-  const { data: members = [] } = useQuery<MemberOut[]>({
+  const {
+    data: members = [],
+    isLoading: membersLoading,
+    isError: membersError,
+  } = useQuery<MemberOut[]>({
     queryKey: ['team'],
     queryFn:  () => api.get('/users/team').then(r => r.data),
   })
@@ -93,8 +98,8 @@ export default function TeamPage() {
       {/* ── Page header ── */}
       {/* Title and description shown at the top of the team page */}
       <header className="mb-8">
-        <h1 className="text-2xl font-semibold" style={{ color: '#102a43' }}>Team</h1>
-        <p className="mt-2 leading-relaxed" style={{ color: '#667085' }}>
+        <h1 className="text-2xl font-semibold" style={{ color: 'var(--color-text)' }}>Team</h1>
+        <p className="mt-2 leading-relaxed" style={{ color: 'var(--color-muted)' }}>
           Manage Associates and Paralegals in your firm workspace.
         </p>
       </header>
@@ -103,15 +108,15 @@ export default function TeamPage() {
       {/* Three summary stat tiles: total members, active, and inactive counts */}
       <div className="grid grid-cols-3 gap-4 mb-6">
         {[
-          { label: 'Total Members', value: members.length, sub: 'on your team'    },
-          { label: 'Active',        value: active,         sub: 'can access now'  },
-          { label: 'Inactive',      value: inactive,       sub: 'deactivated'     },
+          { label: 'Total Members', value: membersLoading ? '—' : members.length, sub: 'on your team' },
+          { label: 'Active', value: membersLoading ? '—' : active, sub: 'can access now' },
+          { label: 'Inactive', value: membersLoading ? '—' : inactive, sub: 'deactivated' },
         ].map(k => (
           <div key={k.label} className="rounded-2xl border bg-white p-5"
-               style={{ borderColor: '#d9ddd8' }}>
-            <p className="text-xs font-medium mb-2" style={{ color: '#667085' }}>{k.label}</p>
-            <p className="text-2xl font-bold" style={{ color: '#102a43' }}>{k.value}</p>
-            <p className="text-xs mt-1" style={{ color: '#aab4ad' }}>{k.sub}</p>
+               style={{ borderColor: 'var(--color-border)' }}>
+            <p className="text-xs font-medium mb-2" style={{ color: 'var(--color-muted)' }}>{k.label}</p>
+            <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>{k.value}</p>
+            <p className="text-xs mt-1" style={{ color: 'var(--color-muted)' }}>{k.sub}</p>
           </div>
         ))}
       </div>
@@ -119,50 +124,64 @@ export default function TeamPage() {
       {/* Add member form */}
       {/* Card with email input, role selector, and submit button inline */}
       <div className="rounded-2xl border bg-white p-6 mb-6 max-w-xl"
-           style={{ borderColor: '#d9ddd8' }}>
-        <h2 className="text-base font-semibold mb-5" style={{ color: '#102a43' }}>
+           style={{ borderColor: 'var(--color-border)' }}>
+        <h2 className="text-base font-semibold mb-5" style={{ color: 'var(--color-text)' }}>
           Add team member
         </h2>
         {/* Inline row: email field, role dropdown, and Add button side by side */}
-        <div className="flex flex-col sm:flex-row gap-3">
+        <form
+          className="flex flex-col sm:flex-row gap-3"
+          onSubmit={event => {
+            event.preventDefault()
+            createMutation.mutate({ email, role })
+          }}
+        >
           {/* Email input with gold focus ring on click */}
+          <label className="sr-only" htmlFor="team-member-email">Email address</label>
           <input
+            id="team-member-email"
             type="email"
             placeholder="Email address"
+            required
             value={email}
             onChange={e => setEmail(e.target.value)}
             className={inputCls}
             style={inputStyle}
-            onFocus={e => { e.currentTarget.style.boxShadow = '0 0 0 2px #c58b2a'; e.currentTarget.style.borderColor = '#c58b2a' }}
-            onBlur={e  => { e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.borderColor = '#cfd6d1' }}
+            onFocus={e => { e.currentTarget.style.boxShadow = '0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent)'; e.currentTarget.style.borderColor = 'var(--color-accent)' }}
+            onBlur={e  => { e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.borderColor = 'var(--color-border)' }}
           />
           {/* Dropdown to select whether the new member is an Associate or Paralegal */}
-          <select
+          <label className="sr-only" htmlFor="team-member-role">Team member role</label>
+          <DropdownMenu
+            id="team-member-role"
+            ariaLabel="Team member role"
             value={role}
-            onChange={e => setRole(e.target.value)}
-            className="rounded-xl border py-3 px-4 text-sm focus:outline-none"
-            style={{ borderColor: '#cfd6d1', backgroundColor: '#fbfcfa', color: '#102a43', minWidth: '130px' }}
-          >
-            <option value="associate">Associate</option>
-            <option value="paralegal">Paralegal</option>
-          </select>
+            onChange={setRole}
+            triggerClassName="min-w-[130px]"
+            trigger={null}
+            items={[
+              { value: 'associate', label: 'Associate' },
+              { value: 'paralegal', label: 'Paralegal' },
+            ]}
+          />
           {/* Submit button — disabled if email is empty or a request is running */}
           <button
-            onClick={() => createMutation.mutate({ email, role })}
+            type="submit"
             disabled={!email || createMutation.isPending}
             className="rounded-xl px-5 py-3 text-sm font-bold text-white disabled:opacity-50 transition-colors whitespace-nowrap"
-            style={{ backgroundColor: '#386641' }}
-            onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#2e5636'}
-            onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#386641'}
+            style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-accent-foreground)' }}
+            onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-accent)'}
+            onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-accent)'}
           >
             {createMutation.isPending ? 'Adding…' : 'Add member'}
           </button>
-        </div>
+        </form>
 
         {/* Red error banner shown when the create mutation returns an error */}
         {error && (
           <div className="mt-4 rounded-xl px-4 py-3 text-sm font-semibold"
-               style={{ backgroundColor: '#f4e9ea', color: '#8c3b45' }}>
+               role="alert"
+               style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
             {error}
           </div>
         )}
@@ -170,15 +189,15 @@ export default function TeamPage() {
         {/* One-time credential banner — only visible immediately after a successful add */}
         {/* The lawyer must copy and share these credentials right away */}
         {created && (
-          <div className="mt-4 rounded-xl p-4 border"
-               style={{ backgroundColor: '#fff2d8', borderColor: '#e8c97a' }}>
-            <p className="text-xs font-bold mb-2" style={{ color: '#885b12' }}>
+          <div className="mt-4 rounded-xl p-4 border" role="status"
+               style={{ backgroundColor: 'var(--color-selected)', borderColor: 'var(--color-border)' }}>
+            <p className="text-xs font-bold mb-2" style={{ color: 'var(--color-accent)' }}>
               Share these credentials once — they will not be shown again.
             </p>
-            <p className="text-sm" style={{ color: '#102a43' }}>
+            <p className="text-sm" style={{ color: 'var(--color-text)' }}>
               Email: <span className="font-semibold">{created.user.email}</span>
             </p>
-            <p className="text-sm font-mono mt-1" style={{ color: '#102a43' }}>
+            <p className="text-sm font-mono mt-1" style={{ color: 'var(--color-text)' }}>
               Password: {created.initial_password}
             </p>
           </div>
@@ -187,11 +206,25 @@ export default function TeamPage() {
 
       {/* Members table */}
       {/* Show an empty-state illustration when the team has no members yet */}
-      {members.length === 0 ? (
+      {membersError && (
+        <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--color-danger)' }}>
+          Team members could not be loaded. Try refreshing the page.
+        </p>
+      )}
+      {deactivateMutation.isError && (
+        <p role="alert" className="mb-4 text-sm" style={{ color: 'var(--color-danger)' }}>
+          The team member could not be deactivated. Refresh the page and try again.
+        </p>
+      )}
+      {membersLoading && members.length === 0 ? (
+        <p role="status" className="py-8 text-center" style={{ color: 'var(--color-muted)' }}>
+          Loading team members…
+        </p>
+      ) : members.length === 0 && !membersError ? (
         <div className="rounded-2xl border border-dashed bg-white p-14 text-center"
-             style={{ borderColor: '#cfd6d1' }}>
+             style={{ borderColor: 'var(--color-border)' }}>
           <div className="mx-auto h-14 w-14 rounded-full flex items-center justify-center mb-5"
-               style={{ backgroundColor: '#e2eee4', color: '#386641' }}>
+               style={{ backgroundColor: 'var(--color-selected)', color: 'var(--color-accent)' }}>
             {/* People icon in a green circle for the empty state illustration */}
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -200,24 +233,24 @@ export default function TeamPage() {
               <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
             </svg>
           </div>
-          <h3 className="text-lg font-semibold" style={{ color: '#102a43' }}>
+          <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
             No team members yet
           </h3>
-          <p className="mt-2 max-w-md mx-auto text-sm leading-6" style={{ color: '#667085' }}>
+          <p className="mt-2 max-w-md mx-auto text-sm leading-6" style={{ color: 'var(--color-muted)' }}>
             Add Associates and Paralegals to give your team access to the knowledge base.
           </p>
         </div>
       ) : (
         // Data table listing every team member with role, status, and deactivate button
         <div className="rounded-2xl border bg-white overflow-hidden"
-             style={{ borderColor: '#d9ddd8' }}>
+             style={{ borderColor: 'var(--color-border)' }}>
           <table className="w-full text-sm">
             {/* Table header row with column labels */}
-            <thead style={{ backgroundColor: '#f7f8f5', borderBottom: '1px solid #d9ddd8' }}>
+            <thead style={{ backgroundColor: 'var(--color-sidebar)', borderBottom: '1px solid var(--color-border)' }}>
               <tr>
                 {['Member', 'Role', 'Status', ''].map(h => (
                   <th key={h} className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-[.12em]"
-                      style={{ color: '#667085' }}>{h}</th>
+                      style={{ color: 'var(--color-muted)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -225,11 +258,11 @@ export default function TeamPage() {
               {/* One row per team member — hover effect highlights the row */}
               {members.map((m, i) => {
                 // Look up the role badge colours, fallback to neutral grey if unknown
-                const rb = ROLE_BADGE[m.role] ?? { bg: '#f7f8f5', color: '#667085' }
+                const rb = ROLE_BADGE[m.role] ?? { bg: 'var(--color-selected)', color: 'var(--color-muted)' }
                 return (
                   <tr key={m.id}
-                      style={{ borderTop: i > 0 ? '1px solid #f0f2f0' : undefined }}
-                      onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = '#fafbf9'}
+                      style={{ borderTop: i > 0 ? '1px solid var(--color-border)' : undefined }}
+                      onMouseEnter={e => (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--color-sidebar)'}
                       onMouseLeave={e => (e.currentTarget as HTMLElement).style.backgroundColor = ''}>
                     {/* Avatar initials circle and email address in the member column */}
                     <td className="px-5 py-4">
@@ -239,22 +272,22 @@ export default function TeamPage() {
                              style={{ backgroundColor: rb.bg, color: rb.color }}>
                           {m.email.slice(0, 2).toUpperCase()}
                         </div>
-                        <span className="font-medium" style={{ color: '#102a43' }}>{m.email}</span>
+                        <span className="font-medium" style={{ color: 'var(--color-text)' }}>{m.email}</span>
                       </div>
                     </td>
                     {/* Role badge pill — blue for Associate, red-tinted for Paralegal */}
                     <td className="px-5 py-4">
-                      <span className="rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
-                            style={{ backgroundColor: rb.bg, color: rb.color }}>
+                      <span className="status-pill rounded-full px-2 py-0.5 text-[11px] font-medium"
+                            style={{ color: rb.color }}>
                         {ROLE_LABELS[m.role] ?? m.role}
                       </span>
                     </td>
                     {/* Green "Active" or grey "Inactive" status pill */}
                     <td className="px-5 py-4">
-                      <span className="rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
+                      <span className="status-pill rounded-full px-2 py-0.5 text-[11px] font-medium"
                             style={m.is_active
-                              ? { backgroundColor: '#e2eee4', color: '#386641' }
-                              : { backgroundColor: '#f1f3f2', color: '#aab4ad' }}>
+                              ? { color: 'var(--color-accent)' }
+                              : { color: 'var(--color-muted)' }}>
                         {m.is_active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
@@ -267,9 +300,9 @@ export default function TeamPage() {
                             deactivateMutation.mutate(m.id)
                           }}
                           className="text-xs font-semibold transition-colors"
-                          style={{ color: '#aab4ad' }}
-                          onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = '#8c3b45'}
-                          onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = '#aab4ad'}
+                          style={{ color: 'var(--color-muted)' }}
+                          onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = 'var(--color-danger)'}
+                          onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = 'var(--color-muted)'}
                         >
                           Deactivate
                         </button>

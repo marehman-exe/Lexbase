@@ -43,9 +43,8 @@ async def _warm_ollama() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: ensure local upload directory if local mode; warm Ollama only when active."""
-    if settings.document_storage_backend == "local":
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    """Startup: ensure local upload directory and warm Ollama when active."""
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     is_prod = settings.environment.strip().lower() == "production"
     if settings.llm_provider.strip().lower() == "ollama" or (
         not is_prod and settings.ollama_base_url.strip()
@@ -59,6 +58,7 @@ from api.auth import router as auth_router
 from api.chat_history import router as chat_history_router
 from api.documents import router as documents_router
 from api.generate import router as generate_router
+from api.research_chats import router as research_chats_router
 from api.search import router as search_router
 from api.suggestions import router as suggestions_router
 from api.users import router as users_router
@@ -82,7 +82,7 @@ _allowed_origins = [o.strip() for o in settings.allowed_origins.split(",") if o.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     expose_headers=["X-Request-ID"],
@@ -96,6 +96,7 @@ async def request_context_and_security_headers(request: Request, call_next):
     request.state.request_id = request_id
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
+    response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -125,6 +126,7 @@ app.include_router(users_router)
 app.include_router(documents_router)
 app.include_router(search_router)
 app.include_router(generate_router)
+app.include_router(research_chats_router)
 app.include_router(suggestions_router)
 app.include_router(chat_history_router)
 
@@ -160,9 +162,7 @@ def readiness_check():
     except Exception:
         db_ok = False
 
-    storage_ok = settings.document_storage_backend == "local" or bool(
-        settings.document_s3_bucket.strip()
-    )
+    storage_ok = True
     ready = db_ok and pgvector_ok and storage_ok
     payload = {
         "ready": ready,
