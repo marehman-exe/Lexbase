@@ -16,6 +16,8 @@ regexes = [
   '''postgresql://lexbase:test_only_pwd@127\.0\.0\.1:5433/lexbase_test''',
   '''postgresql://lexbase:StrongLocalPass!99@db\.internal:5432/lexbase_db''',
   '''postgresql://user:[^@\s]+@rds\.host:5432/db''',
+  # Synthetic test-only SECRET_KEY placeholder in evaluation unit tests
+  '''^test-secret-key-at-least-32-characters-long$''',
   # Documentation placeholders
   '''postgresql://postgres:[^@\s]+@HOST:PORT/railway''',
 ]
